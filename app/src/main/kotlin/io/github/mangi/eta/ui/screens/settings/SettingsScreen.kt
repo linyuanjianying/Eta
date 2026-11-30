@@ -741,6 +741,12 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.AppearanceSettings) },
                 )
                 ArrowPreference(
+                    title = stringResource(R.string.pet_title),
+                    summary = stringResource(R.string.pet_settings_summary),
+                    startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
+                    onClick = { onNavigate(AppRoute.PetSettings) },
+                )
+                ArrowPreference(
                     title = stringResource(R.string.speech_settings_title),
                     startAction = { SettingsIcon(Icons.Rounded.Mic) },
                     onClick = { onNavigate(AppRoute.SpeechSettings) },

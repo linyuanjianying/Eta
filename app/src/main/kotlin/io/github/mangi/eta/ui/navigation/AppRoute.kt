@@ -79,6 +79,9 @@ sealed interface AppRoute : NavKey {
     data object AppearanceSettings : AppRoute
 
     @Serializable
+    data object PetSettings : AppRoute
+
+    @Serializable
     data object SpeechSettings : AppRoute
 
     @Serializable

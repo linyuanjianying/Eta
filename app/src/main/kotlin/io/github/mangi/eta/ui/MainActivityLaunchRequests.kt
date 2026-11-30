@@ -32,8 +32,10 @@ internal data class MainActivityLaunchRequests(
     val sharedContent: IncomingShareRequest? = null,
     val speechSettings: Boolean = false,
     val terminal: Boolean = false,
+    val petSettings: Boolean = false,
 ) {
     fun accept(intent: Intent?): MainActivityLaunchRequests = when (intent?.action) {
+        io.github.mangi.eta.pet.PetActions.OPEN_SETTINGS -> copy(petSettings = true)
         MainActivity.ACTION_OPEN_TERMINAL -> copy(terminal = true)
         ACTION_SPEECH_SETTINGS -> copy(speechSettings = true)
         MainActivity.ACTION_OPEN_CONVERSATION_ID -> copy(
@@ -76,6 +78,7 @@ internal data class MainActivityLaunchRequests(
             }
             putBoolean("speech_settings", speechSettings)
             putBoolean("terminal", terminal)
+            putBoolean("pet_settings", petSettings)
         })
     }
 
@@ -110,6 +113,7 @@ internal data class MainActivityLaunchRequests(
                 } else null,
                 speechSettings = saved.getBoolean("speech_settings"),
                 terminal = saved.getBoolean("terminal"),
+                petSettings = saved.getBoolean("pet_settings"),
             )
         }
     }

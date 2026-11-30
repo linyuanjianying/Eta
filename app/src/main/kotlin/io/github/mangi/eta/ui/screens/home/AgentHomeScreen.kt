@@ -53,6 +53,7 @@ internal fun AgentHomeScreen(
                 BrowserSessionRegistry.get(conversationKey ?: BrowserSessionRegistry.MANUAL_SESSION_KEY)
             }
             CompositionLocalProvider(
+                io.github.mangi.eta.pet.LocalPetConversation provides conversationKey,
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
             ) {

@@ -27,6 +27,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.eta.R
+import io.github.mangi.eta.pet.PetRuntime
+import io.github.mangi.eta.pet.PetTarget
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.media.AgentImageCodec
@@ -171,6 +173,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             )
         }
         displayedRun = null
+        PetRuntime.clear()
         serviceScope.cancel()
         AgentExecutionService.updateRunStatus(this, null, activeRunCount = 0)
         resultIo.shutdownNow()
@@ -395,11 +398,18 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 operation = request.operation,
                 eventSink = { event -> sendEventTo(replyTo, event) },
                 resultSink = { result -> sendResultTo(replyTo, result) },
-                beforeTerminalPublish = {
-                    runs.finish(request.runId, session)?.releaseIncoming()
+                beforeTerminalPublish = { result ->
+                    val finishedRun = runs.finish(request.runId, session)
+                    finishedRun?.releaseIncoming()
                     AgentExecutionService.release("run:${request.runId}")
                     mainHandler.post {
                         if (!destroyed) {
+                            finishedRun?.let { run ->
+                                PetRuntime.finish(
+                                    run.runId, petTarget(run), failed = !result.ok,
+                                    cancelled = run.session.controller.isCancelled || isStoppedError(result.error),
+                                )
+                            }
                             publishExecutionState()
                             updateKeepScreenOn()
                             if (runs.all().isEmpty() && displayedRun == null && !guiControl.state.value.userPaused) stopSelf()
@@ -547,6 +557,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
         mainHandler.post {
             if (destroyed) return@post
+            if (PetRuntime.observes(event)) PetRuntime.event(run.runId, petTarget(run), event)
             val guiState = guiControl.state.value
             val ownsGui = guiState.ownerRunId == run.runId
             // StateFlow 可以合并短暂的获得与释放；终态归属仍以顺序事件记录的最后所有者为准。
@@ -585,6 +596,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     "Agent runtime archive persistence failed: type=${throwable.safeLogType()}"
                 )
             }
+    }
+
+    private fun petTarget(run: RuntimeRunRegistry.Run): PetTarget {
+        val handoff = run.request.handoff
+        val archive = handoff?.let { AgentExternalArchivePayload.from(it.payload) }
+        return PetTarget(
+            run.conversationId, if (archive != null) handoff.source else null, archive?.conversationKey,
+        )
     }
 
     private fun postTerminalOverlay(

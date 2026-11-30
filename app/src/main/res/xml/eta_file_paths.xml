@@ -6,4 +6,7 @@
     <cache-path
         name="shared_images"
         path="shared_images/" />
+    <cache-path
+        name="pet_captures"
+        path="pet-captures/" />
 </paths>

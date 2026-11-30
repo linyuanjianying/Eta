@@ -1,0 +1,393 @@
+{
+  "repository": "ccch1mneyyy/dsh-go",
+  "commit": "578b0432b6bcb2de538bcaff0a84cec1eb3604d1",
+  "assetsLicense": "https://github.com/ccch1mneyyy/dsh-go/blob/578b0432b6bcb2de538bcaff0a84cec1eb3604d1/ASSETS.md",
+  "packs": [
+    {
+      "id": "deepy-whale",
+      "name": "Deepy 小鲸鱼",
+      "bytes": 431873,
+      "files": [
+        {
+          "name": "building.png",
+          "bytes": 16579,
+          "sha256": "5b1c0da21d82831f085c3d7da5fc3654bd4c0e6b33affc9323962f91b50d3bbd"
+        },
+        {
+          "name": "carrying.png",
+          "bytes": 6501,
+          "sha256": "a61652bc85508ef30fb6839faea366cc383a284aaef4ad170f6e65e3061e2cd0"
+        },
+        {
+          "name": "compacting.png",
+          "bytes": 22586,
+          "sha256": "de4510e4dad379cc4f6c694410ee90a6b497899bdcda4f3c27ff32c8eb1aba34"
+        },
+        {
+          "name": "conducting.png",
+          "bytes": 33816,
+          "sha256": "0e45cca60490aba9cdfebfcbd14286fcad71e721a9f0b46f5b8250a46eda2176"
+        },
+        {
+          "name": "error.png",
+          "bytes": 32137,
+          "sha256": "852f6c9b04a8599b0eb625bd3f43599080453d6b7068df7874ff47838ae7dd7d"
+        },
+        {
+          "name": "happy.png",
+          "bytes": 40936,
+          "sha256": "ea5374831467b1b1caaab40779298d06a51bc8d396190053c392d1b361436eff"
+        },
+        {
+          "name": "idle-look.png",
+          "bytes": 25431,
+          "sha256": "f6295b01efc255ad54de0bb637f544267b7f8202706429af911738ef8b6b357b"
+        },
+        {
+          "name": "idle-spout.png",
+          "bytes": 18173,
+          "sha256": "b64157065f74af852186730299aceb2f33f697c9175afc0a9d049ad752fff87f"
+        },
+        {
+          "name": "idle.png",
+          "bytes": 4210,
+          "sha256": "fb9e32740f4c24a6975ca015814ce660b0f63d64b140dab9e8717cd85cd027f7"
+        },
+        {
+          "name": "music.png",
+          "bytes": 26221,
+          "sha256": "f02c5e3c04f11d8878bb42b71adfb453af1e7f04a647d812acfaf3eae21fdcf9"
+        },
+        {
+          "name": "notification.png",
+          "bytes": 8724,
+          "sha256": "ec45035579ea766e1e2eb0b56b4c922cd50d042acbf5da75c2e4ba9a6bdd0286"
+        },
+        {
+          "name": "pack.json",
+          "bytes": 25231,
+          "sha256": "cef22db280555b06bc337fc447b0d1e6792b13ad2c8f69d7d63a56b4c4e8a4e4"
+        },
+        {
+          "name": "react-double.png",
+          "bytes": 31691,
+          "sha256": "e6b919931980b8c8107327714b12e783d5bea9b8a2b6f657ee2195f376ca0705"
+        },
+        {
+          "name": "react-drag.png",
+          "bytes": 14739,
+          "sha256": "151e52e26f290a64b8bc52c943e124812f0cf360f9f0939a4369529760cb0d87"
+        },
+        {
+          "name": "react-left.png",
+          "bytes": 14695,
+          "sha256": "758f4531621144b15307bba4bac5ea694dcf626b9c3f6be9d4b52537502e6a4c"
+        },
+        {
+          "name": "react-right.png",
+          "bytes": 14163,
+          "sha256": "a800ca5d6ee1fff02518ed2e49a7bbca25f3e29bfc599ed8bdad1bf3519e0b21"
+        },
+        {
+          "name": "roam-hop.png",
+          "bytes": 5486,
+          "sha256": "08c694ece2b6a0d85ec7744016743ad6b5f334ac7cf2050b9fe685055245b600"
+        },
+        {
+          "name": "sleeping.png",
+          "bytes": 23066,
+          "sha256": "4b9d28891b411131f2c7a9cedd127c4a13813a6015e0efd202a5c3eb6538d1aa"
+        },
+        {
+          "name": "thinking.png",
+          "bytes": 21795,
+          "sha256": "91090a06fb655a0d6f8cd8e5e8f5faad75111cc95082a22c52a1de0bcbae17bf"
+        },
+        {
+          "name": "typing.png",
+          "bytes": 28159,
+          "sha256": "80ce5e38530e5fe8cf75effe3f3ac51b8a87a93820784c3f3717b7c92cba2354"
+        },
+        {
+          "name": "waking.png",
+          "bytes": 17534,
+          "sha256": "37f0d7f63c4aac4a758430f3a76fddfcd5568486131bf10cfd8b1d66dc735ed3"
+        }
+      ]
+    },
+    {
+      "id": "whale-girl",
+      "name": "鲸娘",
+      "bytes": 58686,
+      "files": [
+        {
+          "name": "building.png",
+          "bytes": 3089,
+          "sha256": "3f55759ac1001dc9337288eba71b3500038c5310e8ca54ac4d06c0926e2e615e"
+        },
+        {
+          "name": "carrying.png",
+          "bytes": 1686,
+          "sha256": "ac5046394704e1259f00a39d1978cf03876de567908371f4c2e5e51ab989de3d"
+        },
+        {
+          "name": "compacting.png",
+          "bytes": 2614,
+          "sha256": "018cc9e1ed385f2822432a27f25abc09ae92e4632345fb335dbbb7dcafae774f"
+        },
+        {
+          "name": "conducting.png",
+          "bytes": 2567,
+          "sha256": "9d347e7114920066f71865597954ec7e324951e4eff068c56f390700738c411e"
+        },
+        {
+          "name": "drag.png",
+          "bytes": 1907,
+          "sha256": "60b8b7f2d8e3357a3e0326f5601884cac772cfd997340635c55a8a755182979f"
+        },
+        {
+          "name": "error.png",
+          "bytes": 1913,
+          "sha256": "18e1e5a2f198e69195c1610c30f4d48299c9123f10fc282e0f5e47ef63949a82"
+        },
+        {
+          "name": "happy.png",
+          "bytes": 2225,
+          "sha256": "3cbf7c7cf6d9136da67e902e80df9f1cc7964a6d75804b5306416eb2deea3ff9"
+        },
+        {
+          "name": "idle-look.png",
+          "bytes": 1776,
+          "sha256": "0436ef420965ac7280eb8f15ac09842e2432b4941baa5e3e13a145ae3b067699"
+        },
+        {
+          "name": "idle-spout.png",
+          "bytes": 2177,
+          "sha256": "ad2b776a5fd687fbe1563462a1d61b84102f89d1df85f2f64425355cea487c96"
+        },
+        {
+          "name": "idle.png",
+          "bytes": 2001,
+          "sha256": "9e83f96d518a1f32f7a1d1a0393e13275ba666b9a46ca28b9510ae3a68cca297"
+        },
+        {
+          "name": "music.png",
+          "bytes": 1979,
+          "sha256": "89ac47f02a250711f8969f27f909861e4e9985368d39a962fe3cb4ea1048a3a9"
+        },
+        {
+          "name": "notification.png",
+          "bytes": 1466,
+          "sha256": "5c8c6370f7c7fe98e46c70616f82dc96d0520a185c309d30dfb9e732f2af514f"
+        },
+        {
+          "name": "pack.json",
+          "bytes": 12453,
+          "sha256": "572fd2b5c1d67242449dfcdbcf072608863fdf7460b15acc036f01503e2dc8e8"
+        },
+        {
+          "name": "poke-left.png",
+          "bytes": 1707,
+          "sha256": "2d8593f0a715a908cea1c4ecaa7799d26fb41590ae539e5d89d8fb2d589316dd"
+        },
+        {
+          "name": "poke-right.png",
+          "bytes": 1745,
+          "sha256": "96c0c3af7100d67e8e1ed0e2f9d77f2c39e9dcc53328d019785ebcb7a4ab9c1b"
+        },
+        {
+          "name": "sleeping.png",
+          "bytes": 1570,
+          "sha256": "044233363b24dfb7c72acb61747b9839cf400182045c6db9c5862574b25c07d9"
+        },
+        {
+          "name": "smile-hearts.png",
+          "bytes": 2550,
+          "sha256": "20993c610b9e2d96f02d9c976ae38ffa3a663b4058d0944cc01669c05bf4a32b"
+        },
+        {
+          "name": "swim.png",
+          "bytes": 2360,
+          "sha256": "7e01e763ce39e2260c0d1cdb73c314e2c39c68b5bae4218119887d93f6076390"
+        },
+        {
+          "name": "thinking.png",
+          "bytes": 2326,
+          "sha256": "6ee0399069f092086b1e2ec8891e87425c838807e2baadf4b636e1f78a0a00eb"
+        },
+        {
+          "name": "thumbs-up.png",
+          "bytes": 2229,
+          "sha256": "f52f01ded26721c7d191009224476be074ca52c303ee3ec88b22624d46119e04"
+        },
+        {
+          "name": "tickle.png",
+          "bytes": 2522,
+          "sha256": "5e19f786e1e73d5a483b0507e1dfe2ceea83917ca0552df7d7146a94f004e25f"
+        },
+        {
+          "name": "typing.png",
+          "bytes": 1835,
+          "sha256": "82e254e17bf4a7ff0a4660548ea7073315fb09f04d593b93438e4033f9772059"
+        },
+        {
+          "name": "waking.png",
+          "bytes": 1989,
+          "sha256": "4adbd2670c8150436a006dc20f274a3cf4f13a1cb800e6e450256488a4810a99"
+        }
+      ]
+    },
+    {
+      "id": "pink-fish",
+      "name": "小粉鱼",
+      "bytes": 2137461,
+      "files": [
+        {
+          "name": "annoyed.png",
+          "bytes": 45738,
+          "sha256": "0f182e725081fa44e7e5571934ed892492938cf7d0cc607805cd0e91fd6578a5"
+        },
+        {
+          "name": "bubble.png",
+          "bytes": 65054,
+          "sha256": "813978877ddb9a9e353ced7f471fb8ecd98bfb01b23696a80b1cc687bb004409"
+        },
+        {
+          "name": "carry-in.png",
+          "bytes": 32653,
+          "sha256": "e4b5387ed4d109e921b5997132fa13d7faa6a86e0da23146ad72409d0b4902a0"
+        },
+        {
+          "name": "carry.png",
+          "bytes": 46038,
+          "sha256": "bd4f0256f8433f999900a75b9a5394b20d0b1d0c669103fd843751429359c462"
+        },
+        {
+          "name": "conduct-in.png",
+          "bytes": 34104,
+          "sha256": "aa088577890cc57c9622f600ec96edbf789cc2c9e3562eabf63b6f924f9ba848"
+        },
+        {
+          "name": "conduct.png",
+          "bytes": 41257,
+          "sha256": "3d6a795b95c277644a723f9f08bea9d12035c79e16b531063c29d2f8b71ecc2a"
+        },
+        {
+          "name": "cry-in.png",
+          "bytes": 34119,
+          "sha256": "d3852fe70ba28ae32fc17a6f544e984b559f0a6cd8b47bbbd8b8fe29a51131de"
+        },
+        {
+          "name": "cry.png",
+          "bytes": 50348,
+          "sha256": "55629a7fea241f125358360f5336fcd1afebd5cbaed83c85de96b26b4368ea88"
+        },
+        {
+          "name": "dangle.png",
+          "bytes": 138556,
+          "sha256": "917314fef4b70d716c44e41fbc63a05339b347ba06271c18218d09dab18053de"
+        },
+        {
+          "name": "happy.png",
+          "bytes": 155171,
+          "sha256": "71996e945c994846d2e9c7b3533e08d24a17a31f74d82b1a5a44458391f32bf0"
+        },
+        {
+          "name": "idle.png",
+          "bytes": 80613,
+          "sha256": "fc39c6f05a5aa64bdf3d1822d8ebd4e09a1470013bc9cdac19db783504f6a827"
+        },
+        {
+          "name": "look.png",
+          "bytes": 60249,
+          "sha256": "06d59d75f922ffabe3fadaa7dd532be020e170f5e027c8b75e116c081a8d94a3"
+        },
+        {
+          "name": "pack.json",
+          "bytes": 15276,
+          "sha256": "465c0751a617a3bb7e87ed98eb5d78929338402d6b23d0c0d62a48afd2d24ff5"
+        },
+        {
+          "name": "poke.png",
+          "bytes": 90684,
+          "sha256": "ae0d02398e9384f896ceebe390881455a17420652392c4291683f0de18dfbf09"
+        },
+        {
+          "name": "sleep-in.png",
+          "bytes": 173017,
+          "sha256": "954553d520394694486c074a1cfe647e9fd88602307979b42751bf695debe542"
+        },
+        {
+          "name": "sleep.png",
+          "bytes": 100935,
+          "sha256": "f70da294728ea30cfd19b1d2bb1ed01bc3b97bd2b2e8695abfcb02dd09920f8e"
+        },
+        {
+          "name": "stretch.png",
+          "bytes": 55733,
+          "sha256": "ac03b494f0a7928fe0c0e9be8ecfb79f930bda5c88991ff500625c52d3056885"
+        },
+        {
+          "name": "sway.png",
+          "bytes": 175089,
+          "sha256": "18852d26228da4ebc76046d8ae8d827350cb1f88178a9877a8e7aa6d6e5d8649"
+        },
+        {
+          "name": "sweep-in.png",
+          "bytes": 32982,
+          "sha256": "2ca02e31a268d1e302db5afcb0469622bd2162244d89a44fb0aef43292dd9cc4"
+        },
+        {
+          "name": "sweep.png",
+          "bytes": 42225,
+          "sha256": "8cceac0b1b5444afce65bedb3cd03ea4f0ae49c8ebe154f524347268cadeaaa7"
+        },
+        {
+          "name": "swim-in.png",
+          "bytes": 90362,
+          "sha256": "6aaa1dfe8a5ea5b040351e31dbf40d75e2ceb146331fc62b70fdc6523ad0de23"
+        },
+        {
+          "name": "swim.png",
+          "bytes": 205002,
+          "sha256": "af1200543b9115444118c91755ea69b87a6fac34f7c56fec24fe16ab39565aaf"
+        },
+        {
+          "name": "think-in.png",
+          "bytes": 37149,
+          "sha256": "6f85bddb3a917571cff4d008633d0b481461e3b27cc62c9b640c28aca844b9e3"
+        },
+        {
+          "name": "think.png",
+          "bytes": 48814,
+          "sha256": "c865de1734ef8fb913d6faff0d350c9a67828e35eabba5aec8c15003e76a1546"
+        },
+        {
+          "name": "tickle.png",
+          "bytes": 125091,
+          "sha256": "c251f91613cb0dc1d14bd1a89fe16569eff26fa1e1979b1fa117f73073644386"
+        },
+        {
+          "name": "type-in.png",
+          "bytes": 43726,
+          "sha256": "7528b2d9ce02e8822f3892846380195441f901578c454e431895506eb3c5fe5a"
+        },
+        {
+          "name": "type.png",
+          "bytes": 46672,
+          "sha256": "eaa0f5076bda5bc426a4769a5fa0fc927dcad65f1a7a366aa70698d069126d07"
+        },
+        {
+          "name": "wave-in.png",
+          "bytes": 31150,
+          "sha256": "2372d5d42294f66bd9b30917ab9c3662f9095e45e8da1eb79bcb591e16bbed55"
+        },
+        {
+          "name": "wave.png",
+          "bytes": 39654,
+          "sha256": "4ecc8d404a06de9f34da8fd10630ac053841bfa6c4c5049b2e999ed1229e30a1"
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import io.github.libxposed.service.XposedServiceHelper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.pet.PetStore
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -35,6 +36,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
             return
         }
         container = AppContainer(this).also(AppContainer::initialize)
+        PetStore.initialize(this)
         XposedServiceHelper.registerListener(this)
     }
 

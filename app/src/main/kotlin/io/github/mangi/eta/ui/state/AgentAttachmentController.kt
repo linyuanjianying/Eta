@@ -13,6 +13,7 @@ import io.github.mangi.eta.agent.model.AgentFileReferenceKind
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.pet.PetCaptureFiles
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -200,13 +201,14 @@ internal class AgentAttachmentController(
             val failures = mutableListOf<AgentFileReferenceGateway.Error>()
             request.uris.forEach { rawUri ->
                 val uri = Uri.parse(rawUri)
-                if (isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
+                val petCapture = PetCaptureFiles.fromUri(appContext, uri)
+                if (petCapture != null || isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
                     when (
-                        val staged = AgentImageCodec.stageAttachment(
-                            context = appContext,
-                            value = rawUri,
-                            source = "user_attach",
-                        )
+                        val staged = try {
+                            AgentImageCodec.stageAttachment(appContext, rawUri, source = "user_attach")
+                        } finally {
+                            petCapture?.delete()
+                        }
                     ) {
                         is AgentImageCodec.StageResult.Success -> {
                             val preview = AgentImageCodec.previewFromReference(appContext, staged.image)
@@ -227,6 +229,11 @@ internal class AgentAttachmentController(
                         }
                         AgentImageCodec.StageResult.InvalidImage -> Unit
                     }
+                }
+                // A private pet screenshot is an image-only, one-use handoff, not a reusable file reference.
+                if (petCapture != null) {
+                    failures += AgentFileReferenceGateway.Error.ImportFailed
+                    return@forEach
                 }
                 when (val resolution = resolveSharedFileUri(gateway, uri)) {
                     is AgentFileReferenceGateway.Resolution.Success -> resolvedFileReferences += resolution.reference

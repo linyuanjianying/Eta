@@ -109,6 +109,7 @@ Eta 对标手机厂商预装的一方系统助手，围绕 Android 系统服务�
 - [Agent Runtime](docs/AGENT_RUNTIME.md)：Agent Loop、Provider、Steer、文件工具与断线恢复
 - [语音配置](docs/VOICE.md)：在线语音识别与语音播报配置
 - [角色功能](docs/CHARACTERS.md)：酒馆角色卡兼容、世界书与独立记忆
+- [桌面宠物](docs/desktop-pet.md)：任务状态动画、桌面悬浮窗、素材导入与授权说明
 - [HyperOS 系统入口](docs/HYPEROS_SYSTEM_ENTRY.md)：HyperOS 电源键与一圈即搜适配说明
 - [终端原生组件](docs/TERMINAL_NATIVE.md)：PTY 与 PRoot 原生组件构建方式
 
