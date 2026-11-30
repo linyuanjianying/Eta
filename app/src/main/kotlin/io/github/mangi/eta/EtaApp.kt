@@ -37,6 +37,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         }
         container = AppContainer(this).also(AppContainer::initialize)
         PetStore.initialize(this)
+        io.github.mangi.eta.pet.PetCaptureFiles.initialize(this)
         XposedServiceHelper.registerListener(this)
     }
 

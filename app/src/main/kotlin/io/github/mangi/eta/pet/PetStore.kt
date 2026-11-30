@@ -19,7 +19,6 @@ import java.net.URI
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.UUID
 
 internal data class PetCatalogEntry(val id: String, val name: String, val bytes: Long)
 
@@ -90,11 +89,59 @@ internal object PetStore {
     fun select(id: String) = update { it.copy(packId = id, enabled = true, hiddenUntil = 0, dismissedUntil = 0) }
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
-        installLock.withLock { refreshLocked() }
+        installLock.withLock { refreshLocked(); Unit }
     }
-    private fun refreshLocked() {
-        mutableLibrary.value = root.listFiles().orEmpty().filter { it.isDirectory && PetPack.validId(it.name) }
-            .take(32).mapNotNull { runCatching { PetPack.read(it) }.getOrNull() }.associateBy { it.id }
+
+    /** Recover an interrupted replacement before exposing or mutating the library. */
+    private fun refreshLocked(): Boolean {
+        if (!root.isDirectory && !root.mkdirs()) {
+            mutableLibrary.value = emptyMap()
+            return false
+        }
+        val recovered = PetInstallTransaction.recover(root, ::isValidPack)
+        val packs = root.listFiles().orEmpty()
+            .filter { isSafeLibraryDirectory(it) && PetPack.validId(it.name) }
+            .mapNotNull { directory -> runCatching { PetPack.read(directory) }.getOrNull() }
+            .filter { pack -> pack.id == pack.directory.name }
+        mutableLibrary.value = packs.take(32).associateBy { it.id }
+        return recovered
+    }
+
+    private fun isValidPack(directory: File, id: String): Boolean =
+        runCatching { isSafeLibraryDirectory(directory) && PetPack.read(directory).id == id }.getOrDefault(false)
+
+    private fun isSafeLibraryDirectory(directory: File): Boolean = runCatching {
+        directory.isDirectory && directory.canonicalFile.parentFile == root.canonicalFile
+    }.getOrDefault(false)
+
+    private fun installedPackIdsLocked(): Set<String> = root.listFiles().orEmpty()
+        .filter { isSafeLibraryDirectory(it) && PetPack.validId(it.name) }
+        .mapNotNull { directory -> runCatching { PetPack.read(directory).takeIf { it.id == directory.name }?.id }.getOrNull() }
+        .toSet()
+
+    private fun flattenImportedStage(stage: File, folder: File) {
+        if (folder.canonicalFile == stage.canonicalFile) return
+        check(folder.canonicalFile.path.startsWith(stage.canonicalFile.path + File.separator)) {
+            "宠物清单目录不在暂存目录内"
+        }
+        moveStageContents(folder, stage)
+    }
+
+    private fun moveStageContents(from: File, to: File) {
+        from.listFiles().orEmpty().forEach { child ->
+            val destination = File(to, child.name)
+            check(!destination.exists()) { "宠物包暂存目录包含冲突文件" }
+            check(child.renameTo(destination) || (!child.exists() && destination.exists())) {
+                "无法整理宠物包暂存目录"
+            }
+        }
+        check(!from.exists() || from.deleteRecursively()) { "无法整理宠物包暂存目录" }
+    }
+
+    private fun cleanupStage(stage: File) {
+        if (!PetInstallTransaction.isStageReferenced(root, stage)) {
+            runCatching { stage.deleteRecursively() }
+        }
     }
 
     fun catalog(): List<PetCatalogEntry> {
@@ -106,11 +153,14 @@ internal object PetStore {
     /** User initiated, hash-pinned download from the original author, NOT bundled/rehosted artwork. */
     suspend fun installOriginal(id: String, progress: (Int, Int) -> Unit = { _, _ -> }) = withContext(Dispatchers.IO) {
         installLock.withLock {
+            check(refreshLocked()) { "无法恢复上一次宠物包安装事务" }
+            require(PetPack.validId(id))
+            val installed = installedPackIdsLocked()
+            require(installed.size < 32 || id in installed) { "最多安装 32 只宠物" }
             val c = JSONObject(context.assets.open("pets/upstream-catalog.json").bufferedReader().use { it.readText() })
             val entries = c.getJSONArray("packs")
             val p = (0 until entries.length()).map { entries.getJSONObject(it) }.first { it.getString("id") == id }
-            require(PetPack.validId(id))
-            val stage = File(context.cacheDir, "pet-${UUID.randomUUID()}").apply { mkdirs() }
+            val stage = PetInstallTransaction.createStage(root, id)
             try {
                 val files = p.getJSONArray("files")
                 for (i in 0 until files.length()) {
@@ -131,46 +181,51 @@ internal object PetStore {
                     } finally { connection.disconnect() }
                     progress(i + 1, files.length())
                 }
-                require(PetPack.read(stage).id == id)
+                require(isValidPack(stage, id))
                 commitPack(stage, id)
                 refreshLocked()
-            } finally { stage.deleteRecursively() }
+            } finally { cleanupStage(stage) }
         }
     }
 
     /** ZIP import never follows archive paths outside an isolated staging directory. */
     suspend fun importPack(uri: Uri): String = withContext(Dispatchers.IO) {
         installLock.withLock {
-            val stage = File(context.cacheDir, "pet-import-${UUID.randomUUID()}").apply { mkdirs() }
+            check(refreshLocked()) { "无法恢复上一次宠物包安装事务" }
+            val extractionStage = PetInstallTransaction.createStage(root, "import")
+            var commitStage: File? = null
             try {
-                val source = context.contentResolver.openInputStream(uri) ?: error("无法读取宠物包")
-                val pack = PetArchive.unpack(source, stage)
-                val folder = pack.directory
-                require(library.value.size < 32 || pack.id in library.value) { "最多安装 32 只宠物" }
-                commitPack(folder, pack.id)
+                val pack = context.contentResolver.openInputStream(uri)?.use { source ->
+                    PetArchive.unpack(source, extractionStage)
+                } ?: error("无法读取宠物包")
+                flattenImportedStage(extractionStage, pack.directory)
+                require(isValidPack(extractionStage, pack.id))
+                val installed = installedPackIdsLocked()
+                require(installed.size < 32 || pack.id in installed) { "最多安装 32 只宠物" }
+                commitStage = PetInstallTransaction.createStage(root, pack.id)
+                moveStageContents(extractionStage, commitStage!!)
+                require(isValidPack(commitStage!!, pack.id))
+                commitPack(commitStage!!, pack.id)
                 refreshLocked()
                 pack.id
-            } finally { stage.deleteRecursively() }
+            } finally {
+                commitStage?.let(::cleanupStage)
+                cleanupStage(extractionStage)
+            }
         }
     }
 
     private fun commitPack(stage: File, id: String) {
-        root.mkdirs()
-        val destination = File(root, id)
-        val backup = File(root, ".backup-${UUID.randomUUID()}")
-        val hadOld = destination.exists()
-        if (hadOld) check(destination.renameTo(backup)) { "无法备份已有宠物" }
-        if (!stage.renameTo(destination)) {
-            if (hadOld) backup.renameTo(destination)
-            error("无法保存宠物包，原宠物保持不变")
-        }
-        backup.deleteRecursively()
+        PetInstallTransaction.commit(root, id, stage, ::isValidPack)
     }
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         installLock.withLock {
             require(PetPack.validId(id))
-            check(!File(root, id).exists() || File(root, id).deleteRecursively())
+            check(refreshLocked()) { "无法恢复上一次宠物包安装事务" }
+            val target = File(root, id)
+            check(!target.exists() || isSafeLibraryDirectory(target)) { "宠物目标路径不安全" }
+            check(!target.exists() || target.deleteRecursively())
             refreshLocked()
             if (settings.value.packId == id) update { it.copy(enabled = false) }
         }

@@ -20,6 +20,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -161,6 +162,8 @@ internal class AgentAttachmentController(
     }
 
     fun acceptSharedContent(request: IncomingShareRequest) {
+        request.petCaptureToken?.let { acceptPetCapture(it); return }
+        if (request.uris.any { PetCaptureFiles.isReservedSource(appContext, Uri.parse(it.trim())) }) return
         val home = currentHomeState()
         val canReuseCurrentDraft = home.isConversationLoaded &&
             home.roleplay == null &&
@@ -201,14 +204,9 @@ internal class AgentAttachmentController(
             val failures = mutableListOf<AgentFileReferenceGateway.Error>()
             request.uris.forEach { rawUri ->
                 val uri = Uri.parse(rawUri)
-                val petCapture = PetCaptureFiles.fromUri(appContext, uri)
-                if (petCapture != null || isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
+                if (isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
                     when (
-                        val staged = try {
-                            AgentImageCodec.stageAttachment(appContext, rawUri, source = "user_attach")
-                        } finally {
-                            petCapture?.delete()
-                        }
+                        val staged = AgentImageCodec.stageAttachment(appContext, rawUri, source = "user_attach")
                     ) {
                         is AgentImageCodec.StageResult.Success -> {
                             val preview = AgentImageCodec.previewFromReference(appContext, staged.image)
@@ -229,11 +227,6 @@ internal class AgentAttachmentController(
                         }
                         AgentImageCodec.StageResult.InvalidImage -> Unit
                     }
-                }
-                // A private pet screenshot is an image-only, one-use handoff, not a reusable file reference.
-                if (petCapture != null) {
-                    failures += AgentFileReferenceGateway.Error.ImportFailed
-                    return@forEach
                 }
                 when (val resolution = resolveSharedFileUri(gateway, uri)) {
                     is AgentFileReferenceGateway.Resolution.Success -> resolvedFileReferences += resolution.reference
@@ -286,6 +279,41 @@ internal class AgentAttachmentController(
                 if (message != null) {
                     Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+    }
+
+    private fun acceptPetCapture(token: String) {
+        scope.launch(Dispatchers.IO) {
+            val capture = PetCaptureFiles.consume(appContext, token) ?: return@launch
+            var stagedReference: String? = null
+            var accepted = false
+            try {
+                val staged = AgentImageCodec.stageAttachment(appContext, capture.absolutePath, source = "user_attach")
+                val image = (staged as? AgentImageCodec.StageResult.Success)?.image
+                    ?: error("Capture staging unavailable")
+                stagedReference = image.reference
+                val preview = AgentImageCodec.previewFromReference(appContext, image)
+                    ?: error("Capture preview unavailable")
+                withContext(Dispatchers.Main) {
+                    // This capability is an explicit new-draft action. Never overwrite an old draft.
+                    createConversation()
+                    val home = currentHomeState()
+                    updateCurrentConversation(home.copy(pendingImages = home.pendingImages + PendingImageUi(
+                        id = "img-${UUID.randomUUID()}", uri = image.reference,
+                        dataUrl = preview.reference, mimeType = image.mimeType,
+                    )), false)
+                    accepted = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, R.string.pet_capture_failed, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                capture.delete()
+                if (!accepted) stagedReference?.let(::deleteStagedAttachmentIfLocal)
             }
         }
     }

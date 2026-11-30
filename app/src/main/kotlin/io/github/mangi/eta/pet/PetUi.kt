@@ -2,6 +2,7 @@ package io.github.mangi.eta.pet
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.Resources
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -83,17 +85,20 @@ private fun petMoodLabelRes(mood: PetMood): Int = when (mood) {
     PetMood.ERROR -> R.string.pet_mood_error
 }
 
-internal fun Context.petMoodLabel(mood: PetMood): String = getString(petMoodLabelRes(mood))
+internal fun Resources.petMoodLabel(mood: PetMood): String = getString(petMoodLabelRes(mood))
+internal fun Context.petMoodLabel(mood: PetMood): String = resources.petMoodLabel(mood)
 
 @Composable
 internal fun petMoodLabel(mood: PetMood): String = stringResource(petMoodLabelRes(mood))
 
-internal fun Context.petPackName(id: String, fallback: String): String = when (id) {
+internal fun Resources.petPackName(id: String, fallback: String): String = when (id) {
     "deepy-whale" -> getString(R.string.pet_pack_deepy)
     "whale-girl" -> getString(R.string.pet_pack_whale_girl)
     "pink-fish" -> getString(R.string.pet_pack_pink_fish)
     else -> fallback
 }
+
+internal fun Context.petPackName(id: String, fallback: String): String = resources.petPackName(id, fallback)
 
 private data class PetUiSize(val bodyDp: Float, val multiplier: Float, val width: Int, val height: Int)
 
@@ -121,6 +126,7 @@ internal fun PetPerch() {
     val scene by PetRuntime.scene.collectAsStateWithLifecycle()
     val conversation = LocalPetConversation.current
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val lifecycle = LocalLifecycleOwner.current
     val pack = library[settings.packId]
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -170,13 +176,13 @@ internal fun PetPerch() {
                     update = { view ->
                         fun showMenu() {
                             PopupMenu(context, view).apply {
-                                menu.add(context.getString(R.string.pet_switch)).setOnMenuItemClickListener {
+                                menu.add(resources.getString(R.string.pet_switch)).setOnMenuItemClickListener {
                                     val ids = PetStore.library.value.keys.toList()
                                     if (ids.isNotEmpty()) PetStore.select(ids[(ids.indexOf(PetStore.settings.value.packId) + 1) % ids.size])
                                     true
                                 }
-                                menu.add(context.getString(R.string.pet_hide_hour)).setOnMenuItemClickListener { PetStore.hideHour(); true }
-                                menu.add(context.getString(R.string.pet_settings)).setOnMenuItemClickListener { PetActions.settings(context); true }
+                                menu.add(resources.getString(R.string.pet_hide_hour)).setOnMenuItemClickListener { PetStore.hideHour(); true }
+                                menu.add(resources.getString(R.string.pet_settings)).setOnMenuItemClickListener { PetActions.settings(context); true }
                             }.show()
                         }
                         view.onOpen = { PetActions.open(context, PetRuntime.scene.value.target) }
@@ -202,8 +208,8 @@ internal fun PetPerch() {
                             }
                         }
                         view.bind(pack, scene, size.bodyDp, size.multiplier)
-                        view.contentDescription = context.getString(R.string.pet_sprite_description,
-                            context.petPackName(pack.id, pack.name), context.petMoodLabel(scene.mood))
+                        view.contentDescription = resources.getString(R.string.pet_sprite_description,
+                            resources.petPackName(pack.id, pack.name), resources.petMoodLabel(scene.mood))
                     },
                 )
             },
@@ -231,6 +237,7 @@ internal fun PetChatPerch() { PetPerch() }
 private fun PetPreview(pack: PetPack, mood: PetMood, size: Float, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     BoxWithConstraints(modifier.fillMaxWidth().heightIn(max = 200.dp), contentAlignment = Alignment.Center) {
         val fitted = remember(pack, size, density.density, constraints.maxWidth, constraints.maxHeight) {
             fittedPetSize(pack, size, density.density, constraints.maxWidth, constraints.maxHeight)
@@ -240,8 +247,8 @@ private fun PetPreview(pack: PetPack, mood: PetMood, size: Float, modifier: Modi
             factory = { PetSpriteView(it) },
             update = {
                 it.bind(pack, PetScene(mood = mood, count = 1), fitted.bodyDp, fitted.multiplier)
-                it.contentDescription = context.getString(R.string.pet_preview_description,
-                    context.petPackName(pack.id, pack.name), context.petMoodLabel(mood))
+                it.contentDescription = resources.getString(R.string.pet_preview_description,
+                    resources.petPackName(pack.id, pack.name), resources.petMoodLabel(mood))
             },
         )
     }
@@ -251,6 +258,7 @@ private fun PetPreview(pack: PetPack, mood: PetMood, size: Float, modifier: Modi
 @Composable
 internal fun PetSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val scope = rememberCoroutineScope()
     val settings by PetStore.settings.collectAsStateWithLifecycle()
     val library by PetStore.library.collectAsStateWithLifecycle()
@@ -280,7 +288,7 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
         granted = Settings.canDrawOverlays(context)
         if (permissionRequested) {
             PetStore.update { s -> s.copy(overlay = granted, enabled = if (granted) true else s.enabled) }
-            if (granted) PetOverlayService.start(context) else message = context.getString(R.string.pet_permission_denied)
+            if (granted) PetOverlayService.start(context) else message = resources.getString(R.string.pet_permission_denied)
             permissionRequested = false
         }
     }
@@ -292,15 +300,15 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !busy) scope.launch {
-            busy = true; message = context.getString(R.string.pet_importing)
-            try { val id = PetStore.importPack(uri); PetStore.select(id); message = context.getString(R.string.pet_imported) }
-            catch (e: Exception) { if (e is CancellationException) throw e; message = context.getString(R.string.pet_import_failed) }
+            busy = true; message = resources.getString(R.string.pet_importing)
+            try { val id = PetStore.importPack(uri); PetStore.select(id); message = resources.getString(R.string.pet_imported) }
+            catch (e: Exception) { if (e is CancellationException) throw e; message = resources.getString(R.string.pet_import_failed) }
             finally { busy = false }
         }
     }
     LaunchedEffect(Unit) {
         try { PetStore.refresh() }
-        catch (e: Exception) { if (e is CancellationException) throw e; message = context.getString(R.string.pet_library_failed) }
+        catch (e: Exception) { if (e is CancellationException) throw e; message = resources.getString(R.string.pet_library_failed) }
         finally { loading = false }
     }
     val pack = library[settings.packId]
@@ -330,31 +338,31 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
             Card(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 catalog.forEach { item ->
                     val installed = library[item.id]
-                    val name = context.petPackName(item.id, item.name)
+                    val name = resources.petPackName(item.id, item.name)
                     ArrowPreference(
                         title = (if (settings.packId == item.id && installed != null && settings.enabled) "✓ " else "") + name,
                         summary = if (installed != null) stringResource(R.string.pet_installed) else stringResource(R.string.pet_download_summary, item.bytes / 1024),
                         enabled = !busy && !loading,
                         onClick = {
                             if (installed != null) PetStore.select(item.id) else showDialog(AlertDialog.Builder(context)
-                                .setTitle(context.getString(R.string.pet_install_title, name))
-                                .setMessage(context.getString(R.string.pet_original_assets_notice))
+                                .setTitle(resources.getString(R.string.pet_install_title, name))
+                                .setMessage(resources.getString(R.string.pet_original_assets_notice))
                                 .setNegativeButton(R.string.action_cancel, null)
                                 .setPositiveButton(R.string.pet_download_authorized) { _, _ -> if (!busy) scope.launch {
-                                    busy = true; message = context.getString(R.string.pet_downloading)
+                                    busy = true; message = resources.getString(R.string.pet_downloading)
                                     try {
-                                        PetStore.installOriginal(item.id) { i, n -> scope.launch { message = context.getString(R.string.pet_download_progress, i, n) } }
-                                        PetStore.select(item.id); message = context.getString(R.string.pet_installed_verified, name)
+                                        PetStore.installOriginal(item.id) { i, n -> scope.launch { message = resources.getString(R.string.pet_download_progress, i, n) } }
+                                        PetStore.select(item.id); message = resources.getString(R.string.pet_installed_verified, name)
                                     } catch (e: Exception) {
                                         if (e is CancellationException) throw e
-                                        message = context.getString(R.string.pet_install_failed)
+                                        message = resources.getString(R.string.pet_install_failed)
                                     } finally { busy = false }
                                 } })
                         },
                     )
                 }
                 library.values.filter { p -> catalog.none { it.id == p.id } }.forEach { custom ->
-                    ArrowPreference(title = (if (settings.packId == custom.id) "✓ " else "") + context.petPackName(custom.id, custom.name),
+                    ArrowPreference(title = (if (settings.packId == custom.id) "✓ " else "") + resources.petPackName(custom.id, custom.name),
                         summary = "${custom.author} · ${custom.license}", enabled = !busy, onClick = { PetStore.select(custom.id) })
                 }
                 ArrowPreference(title = stringResource(R.string.pet_import), summary = stringResource(R.string.pet_import_summary), enabled = !busy && !loading,
@@ -363,15 +371,15 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
                             .setMessage(R.string.pet_import_assets_notice).setNegativeButton(R.string.action_cancel, null)
                             .setPositiveButton(R.string.pet_import_authorized) { _, _ ->
                                 runCatching { importer.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
-                                    .onFailure { message = context.getString(R.string.pet_import_picker_failed) }
+                                    .onFailure { message = resources.getString(R.string.pet_import_picker_failed) }
                             })
                     })
                 if (pack != null) ArrowPreference(title = stringResource(R.string.pet_remove), summary = stringResource(R.string.pet_remove_summary), enabled = !busy, onClick = {
-                    showDialog(AlertDialog.Builder(context).setMessage(context.getString(R.string.pet_remove_confirm, context.petPackName(pack.id, pack.name)))
+                    showDialog(AlertDialog.Builder(context).setMessage(resources.getString(R.string.pet_remove_confirm, resources.petPackName(pack.id, pack.name)))
                         .setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.pet_uninstall) { _, _ -> if (!busy) scope.launch {
                             busy = true
-                            try { PetStore.remove(pack.id); message = context.getString(R.string.pet_removed) }
-                            catch (e: Exception) { if (e is CancellationException) throw e; message = context.getString(R.string.pet_remove_failed) }
+                            try { PetStore.remove(pack.id); message = resources.getString(R.string.pet_removed) }
+                            catch (e: Exception) { if (e is CancellationException) throw e; message = resources.getString(R.string.pet_remove_failed) }
                             finally { busy = false }
                         } })
                 })
@@ -397,7 +405,7 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
                             override fun onStopTrackingTouch(v: SeekBar?) { saveSize((v?.progress ?: (sizeDraft - 15)) + 15); sizeDragging = false }
                         })
                         view.progress = sizeDraft - 15
-                        view.contentDescription = context.getString(R.string.pet_size_custom, sizeDraft)
+                        view.contentDescription = resources.getString(R.string.pet_size_custom, sizeDraft)
                     })
                 SwitchPreference(title = stringResource(R.string.pet_quiet), summary = stringResource(R.string.pet_quiet_summary), checked = settings.quiet, onCheckedChange = { value -> PetStore.update { it.copy(quiet = value) } })
                 ArrowPreference(title = stringResource(R.string.pet_hide_hour), onClick = { PetStore.hideHour() })
@@ -416,7 +424,7 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
                         else {
                             permissionRequested = true
                             runCatching { permission.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
-                                .onFailure { permissionRequested = false; message = context.getString(R.string.pet_permission_unavailable) }
+                                .onFailure { permissionRequested = false; message = resources.getString(R.string.pet_permission_unavailable) }
                         }
                     })
                 SwitchPreference(title = stringResource(R.string.pet_always), summary = stringResource(R.string.pet_always_summary), checked = settings.always, onCheckedChange = { value -> PetStore.update { it.copy(always = value) } })
@@ -425,7 +433,7 @@ internal fun PetSettingsScreen(onBack: () -> Unit) {
             FooterHint(text = stringResource(R.string.pet_assistant_hint))
             ArrowPreference(title = stringResource(R.string.pet_assets_title), summary = stringResource(R.string.pet_assets_summary), onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ccch1mneyyy/dsh-go/blob/578b0432b6bcb2de538bcaff0a84cec1eb3604d1/ASSETS.md"))) }
-                    .onFailure { message = context.getString(R.string.pet_assets_open_failed) }
+                    .onFailure { message = resources.getString(R.string.pet_assets_open_failed) }
             })
         }
     }

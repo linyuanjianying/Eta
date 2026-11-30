@@ -13,16 +13,20 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Region
 import android.graphics.drawable.GradientDrawable
+import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
@@ -33,7 +37,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import androidx.core.content.FileProvider
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
@@ -46,7 +49,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.File
+import java.lang.reflect.Proxy
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -226,11 +231,19 @@ internal class PetOverlayService : Service() {
         val x = if (s.rightEdge) screen.right - w else screen.left
         val y = screen.top + (s.vertical * (screen.height() - h)).roundToInt()
         val view = sprite ?: PetSpriteView(this).also { v ->
-            val host = SpriteTouchHost(this).apply {
+            val host = SpriteTouchHost(this, v).apply {
                 addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 setOnApplyWindowInsetsListener { _, insets -> render(); insets }
             }
-            val p = params(w, h, x, y)
+            if (!host.installTouchRegion()) {
+                // Never fall back to a touchable canvas: a child returning false cannot pass through WMS.
+                toast(R.string.pet_overlay_unavailable)
+                PetStore.update { it.copy(overlay = false) }; removeAll(); stopSelf(); return
+            }
+            val p = params(w, h, x, y).apply {
+                flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                alpha = 0f // Reveal/arm only after the first successful native insets traversal.
+            }
             if (!add(host, p)) return
             sprite = v; spriteHost = host; spriteParams = p
             v.onOpen = { if (sprite === v && canInteract()) safeAction { PetActions.open(this, PetRuntime.scene.value.target) } }
@@ -314,9 +327,95 @@ internal class PetOverlayService : Service() {
         boundPack = null; boundScene = null; boundBodyDp = Float.NaN; layoutBounds = null
         remove(old)
     }
-    /** Observe the actual child dispatch without changing PetSpriteView's callback interface. */
-    private inner class SpriteTouchHost(context: Context) : FrameLayout(context) {
+    /** Full animation canvas, but only the sprite's current hit box participates in native input. */
+    private inner class SpriteTouchHost(context: Context, private val pet: PetSpriteView) : FrameLayout(context) {
         private var cancelledStream = false
+        private var nativeInsets: SpriteTouchableInsets? = null
+        private var inputEnabled = false
+        private var inputFailed = false
+        private var passThroughAlpha = 0f
+        private var appliedTouchBounds: Rect? = null
+        private val regionTimeout = Runnable {
+            if (!inputEnabled) failTouchRegion(IllegalStateException("No native touch-region traversal"))
+        }
+        private val enableInput = Runnable {
+            if (!isAttachedToWindow || spriteHost !== this || inputFailed || inputEnabled) return@Runnable
+            if (appliedTouchBounds != nativeTouchBounds()) { requestLayout(); return@Runnable }
+            if (!canInteract()) { render(); return@Runnable }
+            val p = spriteParams ?: return@Runnable
+            p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            p.alpha = passThroughAlpha
+            if (update(this, p)) { inputEnabled = true; removeCallbacks(regionTimeout) }
+        }
+
+        fun installTouchRegion(): Boolean = runCatching {
+            // Outside the input region, Android 12+ still enforces untrusted-overlay opacity.
+            // Respect the public system limit rather than marking the overlay trusted or changing settings.
+            val maximum = context.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
+            check(maximum.isFinite() && maximum > 0f && maximum <= 1f)
+            passThroughAlpha = minOf(.8f, maximum)
+            nativeInsets = SpriteTouchableInsets(::nativeTouchBounds, { area ->
+                appliedTouchBounds = Rect(area)
+                if (!inputEnabled && !inputFailed) {
+                    // WMS receives setInsets after this callback; arm in the next message, not inside it.
+                    removeCallbacks(enableInput); post(enableInput)
+                }
+            }, ::failTouchRegion)
+            nativeInsets?.add(viewTreeObserver)
+            pet.onTouchBoundsChanged = { requestLayout() }
+            true
+        }.getOrElse { error ->
+            runCatching { nativeInsets?.remove(viewTreeObserver) }
+            nativeInsets = null
+            Log.w("EtaPet", "Native touch-region API unavailable; overlay disabled", error)
+            false
+        }
+
+        private fun nativeTouchBounds(): Rect {
+            val area = pet.touchBounds()
+            if (!area.isEmpty) {
+                offsetDescendantRectToMyCoords(pet, area)
+                if (!area.intersect(0, 0, width, height)) area.setEmpty()
+                val location = IntArray(2); getLocationInWindow(location)
+                area.offset(location[0], location[1]) // InternalInsetsInfo takes window-local, not screen pixels.
+            }
+            return area
+        }
+
+        private fun failTouchRegion(error: Throwable) {
+            if (inputFailed) return
+            inputFailed = true; inputEnabled = false; visibility = View.INVISIBLE
+            removeCallbacks(enableInput); removeCallbacks(regionTimeout)
+            if (spriteHost === this) PetStore.update { it.copy(overlay = false) }
+            if (spriteHost === this) spriteParams?.let { p ->
+                p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                p.alpha = 0f
+                update(this, p)
+            }
+            Log.w("EtaPet", "Native touch-region update failed; overlay disabled", error)
+            // Do not tear down a ViewRoot while its insets listeners are being dispatched.
+            handler.post {
+                if (spriteHost === this) {
+                    toast(R.string.pet_overlay_unavailable)
+                    PetStore.update { it.copy(overlay = false) }; removeAll(); stopSelf()
+                }
+            }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            postDelayed(regionTimeout, 3000)
+            requestLayout()
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(enableInput); removeCallbacks(regionTimeout)
+            pet.onTouchBoundsChanged = null
+            if (viewTreeObserver.isAlive) runCatching { nativeInsets?.remove(viewTreeObserver) }
+            nativeInsets = null
+            super.onDetachedFromWindow()
+        }
+
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (spriteHost !== this) return false
             val action = event.actionMasked
@@ -342,6 +441,64 @@ internal class PetOverlayService : Service() {
             return handled
         }
     }
+    /** Narrow @hide bridge. A missing/blocked member disables the overlay, never widens input. */
+    // Deliberate non-SDK integration: the existing HiddenApiBypass is applied before lookup.
+    // Target-37 restrictions are real. If reflection or the WMS callback fails, input stays
+    // disabled and the overlay stops; never fall back to a full-canvas touch interceptor.
+    @android.annotation.SuppressLint("PrivateApi", "SoonBlockedPrivateApi")
+    private class SpriteTouchableInsets(
+        getBounds: () -> Rect,
+        applied: (Rect) -> Unit,
+        failed: (Throwable) -> Unit,
+    ) {
+        init {
+            // Reuse the existing hiddenapibypass 6.2 dependency; do not exempt the whole framework.
+            check(HiddenApiBypass.addHiddenApiExemptions(
+                "Landroid/view/ViewTreeObserver;->addOnComputeInternalInsetsListener",
+                "Landroid/view/ViewTreeObserver;->removeOnComputeInternalInsetsListener",
+                "Landroid/view/ViewTreeObserver\$OnComputeInternalInsetsListener;->onComputeInternalInsets",
+                "Landroid/view/ViewTreeObserver\$InternalInsetsInfo;->setTouchableInsets",
+                "Landroid/view/ViewTreeObserver\$InternalInsetsInfo;->touchableRegion",
+                "Landroid/view/ViewTreeObserver\$InternalInsetsInfo;->TOUCHABLE_INSETS_REGION",
+            )) { "Native insets members are not accessible" }
+        }
+        private val listenerType = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+        private val infoType = Class.forName("android.view.ViewTreeObserver\$InternalInsetsInfo")
+        private val addListener = ViewTreeObserver::class.java.getDeclaredMethod(
+            "addOnComputeInternalInsetsListener", listenerType,
+        ).apply { isAccessible = true }
+        private val removeListener = ViewTreeObserver::class.java.getDeclaredMethod(
+            "removeOnComputeInternalInsetsListener", listenerType,
+        ).apply { isAccessible = true }
+        private val setMode = infoType.getDeclaredMethod("setTouchableInsets", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        private val regionField = infoType.getDeclaredField("touchableRegion").apply { isAccessible = true }
+        private val regionMode = infoType.getDeclaredField("TOUCHABLE_INSETS_REGION")
+            .apply { isAccessible = true }.getInt(null).also { check(it == 3) { "Unknown native input-region mode" } }
+        private val listener = Proxy.newProxyInstance(listenerType.classLoader, arrayOf(listenerType)) { proxy, method, args ->
+            when (method.name) {
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.firstOrNull()
+                "toString" -> "EtaPetTouchableRegion"
+                "onComputeInternalInsets" -> {
+                    runCatching {
+                        val info = checkNotNull(args?.firstOrNull())
+                        val region = regionField.get(info) as Region
+                        region.setEmpty()
+                        setMode.invoke(info, regionMode)
+                        // If computing a new hit box fails, leave native input empty, never FRAME.
+                        val area = getBounds()
+                        region.set(area)
+                        applied(area)
+                    }.onFailure(failed)
+                    null
+                }
+                else -> null
+            }
+        }
+        fun add(observer: ViewTreeObserver) { addListener.invoke(observer, listener) }
+        fun remove(observer: ViewTreeObserver) { removeListener.invoke(observer, listener) }
+    }
+
     @Suppress("UNUSED_PARAMETER") // raw coordinates remain stable while the overlay itself moves; local deltas do not.
     private fun drag(dx: Float, dy: Float, end: Boolean, rx: Float, ry: Float) {
         val host = spriteHost ?: return
@@ -505,22 +662,27 @@ internal class PetOverlayService : Service() {
                 }
                 if (file == null) { toast(R.string.pet_capture_unavailable); return@launch }
                 if (!canCapture()) return@launch
-                val uri = FileProvider.getUriForFile(this@PetOverlayService, "$packageName.fileprovider", file)
+                val capability = withContext(Dispatchers.IO) { PetCaptureFiles.issue(this@PetOverlayService, file) }
                 val intent = Intent(this@PetOverlayService, MainActivity::class.java)
-                    .setAction(Intent.ACTION_SEND).setDataAndType(uri, "image/png")
-                    .putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // The existing ACTION_SEND pipeline stages the image, never submits a prompt.
+                    .setAction(PetCaptureFiles.ACTION_OPEN)
+                    .setData(android.net.Uri.parse("eta-pet-capture://handoff/${java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(capability.toByteArray(Charsets.US_ASCII)).joinToString("") { "%02x".format(it) }}"))
+                    .putExtra(PetCaptureFiles.EXTRA_TOKEN, capability)
+                // Pass only the one-use capability; no exported FileProvider path for screenshots.
                 capture = null
                 val started = runCatching { PetActions.launch(this@PetOverlayService, intent) }.isSuccess
                 if (started) delay(1200)
-                if (file.isFile && !PetStore.foreground.value && unlocked()) showCaptureLink(intent)
+                if (file.isFile && !PetStore.foreground.value) {
+                    val reachable = unlocked() && runCatching { showCaptureLink(intent) }.getOrDefault(false)
+                    if (!reachable) withContext(Dispatchers.IO) { PetCaptureFiles.discard(this@PetOverlayService, capability) }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 toast(R.string.pet_capture_failed)
             } finally {
                 capture?.delete()
+                // Issued tickets expire independently of this service; failed unissued captures do not persist.
                 capturing = false
                 render()
             }
@@ -531,9 +693,12 @@ internal class PetOverlayService : Service() {
         !PetRuntime.scene.value.guiBusy && PetStore.settings.value.overlay && Settings.canDrawOverlays(this)
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun showCaptureLink(intent: Intent) {
+    private fun showCaptureLink(intent: Intent): Boolean {
         val manager = getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) { toast(R.string.pet_open_failed); return }
+        if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            toast(R.string.pet_open_failed)
+            return false
+        }
         val pending = PendingIntent.getActivity(this, CAPTURE_NOTIFICATION, intent,
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
         manager.notify(CAPTURE_NOTIFICATION, NotificationCompat.Builder(this, CHANNEL)
@@ -542,6 +707,7 @@ internal class PetOverlayService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(pending).setAutoCancel(true).setSilent(true)
             .setTimeoutAfter(PetCaptureFiles.HANDOFF_EXPIRY_MS).build())
+        return true
     }
 
     private fun toast(message: Int) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }

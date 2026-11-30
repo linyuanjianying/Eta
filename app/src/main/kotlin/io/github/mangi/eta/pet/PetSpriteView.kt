@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.util.LruCache
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.random.Random
@@ -46,6 +48,10 @@ internal class PetSpriteView(context: Context) : View(context) {
     var onMenu: (Float, Float) -> Unit = { _, _ -> }
     var onDrag: (Float, Float, Boolean, Float, Float) -> Unit = { _, _, _, _, _ -> }
     var onWheel: (Float, Float, Boolean) -> Unit = { _, _, _ -> }
+    /** Optional native-window integration; in-app AndroidView callers need not install anything. */
+    var onTouchBoundsChanged: (() -> Unit)? = null
+        set(value) { field = value; value?.invoke() }
+    private val lastTouchBounds = Rect()
 
     private var pack: PetPack? = null
     private var mood = PetMood.IDLE
@@ -158,9 +164,11 @@ internal class PetSpriteView(context: Context) : View(context) {
             chooseBonusIntro(next, scene.mood, now)
         }
 
-        val description = "${next.name} · ${scene.mood.label}；单击互动，双击打开对话，长按菜单"
+        val description = context.getString(io.github.mangi.eta.R.string.pet_sprite_description,
+            context.petPackName(next.id, next.name), context.petMoodLabel(scene.mood))
         if (contentDescription != description) contentDescription = description
         val selectionChanged = chooseAnimation()
+        notifyTouchBoundsChanged()
         if (sizeChanged || changedPack || selectionChanged) invalidate()
     }
 
@@ -224,6 +232,7 @@ internal class PetSpriteView(context: Context) : View(context) {
         frames = null; frameAnimation = null; loadFailed = false
         pausedElapsed = 0L; startedAt = now; clockPaused = true
         if (isAnimationVisible()) loadFrames(p, next)
+        notifyTouchBoundsChanged()
         return true
     }
 
@@ -246,6 +255,7 @@ internal class PetSpriteView(context: Context) : View(context) {
                 animation = null
                 frames = null; frameAnimation = null
                 chooseAnimation()
+                notifyTouchBoundsChanged()
                 invalidate()
                 return@launch
             }
@@ -379,13 +389,32 @@ internal class PetSpriteView(context: Context) : View(context) {
         }
     }
 
+    /** View-local physical pixels, shared by ACTION_DOWN and WindowManager's input region. */
+    fun touchBounds(): Rect {
+        val currentPack = pack ?: return Rect()
+        val box = currentPack.hitBox(animation?.name, mood)
+        val result = Rect(floor(box.x * scale).toInt(), floor(box.y * scale).toInt(),
+            ceil((box.x + box.w) * scale).toInt(), ceil((box.y + box.h) * scale).toInt())
+        if (!result.intersect(0, 0, width, height)) result.setEmpty()
+        return result
+    }
+
+    private fun notifyTouchBoundsChanged() {
+        if (onTouchBoundsChanged == null) return
+        val next = touchBounds()
+        if (lastTouchBounds != next) { lastTouchBounds.set(next); onTouchBoundsChanged?.invoke() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        notifyTouchBoundsChanged()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val currentPack = pack ?: return false
-            val box = currentPack.hitBox(animation?.name, mood)
-            val pad = 4f * resources.displayMetrics.density
-            if (event.x < box.x * scale - pad || event.x > (box.x + box.w) * scale + pad ||
-                event.y < box.y * scale - pad || event.y > (box.y + box.h) * scale + pad) return false
+            val hit = touchBounds()
+            if (hit.isEmpty || event.x < hit.left || event.x >= hit.right ||
+                event.y < hit.top || event.y >= hit.bottom) return false
             dragging = false; wheel = false
             downRawX = event.rawX; downRawY = event.rawY
             dragRawX = downRawX; dragRawY = downRawY
