@@ -40,6 +40,7 @@ import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.LocalGlassBackdropVisualActive
 import io.github.mangi.eta.ui.components.RoleplayChatUi
 import io.github.mangi.eta.ui.components.TopBarBackButton
 import io.github.mangi.eta.ui.components.TopBarBackdrop
@@ -127,7 +128,11 @@ internal fun AgentAppShell(
     val pageContent: @Composable () -> Unit = {
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
-        val pageBackdrop = rememberGlassBackdrop()
+        val pageBackdrop = if (isCurrentRoute && currentRoute !is AppRoute.Settings) {
+            rememberGlassBackdrop()
+        } else {
+            null
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -203,13 +208,18 @@ internal fun AgentAppShell(
         }
     }
 
+    val activeShellContent: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdropVisualActive provides isCurrentRoute) {
+            shellContent()
+        }
+    }
     if (LocalChatImagePreviewer.current != null) {
         Box(modifier = modifier.fillMaxSize()) {
-            shellContent()
+            activeShellContent()
         }
     } else {
         ChatImagePreviewHost(modifier = modifier) {
-            shellContent()
+            activeShellContent()
         }
     }
 }
