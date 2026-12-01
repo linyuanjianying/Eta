@@ -566,6 +566,35 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
+    fun compactionUsageRetainsExecutionIdentityWithoutChangingChatUsageOrInventingTokens() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val chat = projector.applyEvent("run", AgentEvent.UsageReceived(1, AgentTokenUsage(inputTokens = 100)),
+            projector.appendTextDelta("run", 1, 0, "A answer", emptyList()))
+        val usage = AgentTokenUsage(
+            inputTokens = 95, outputTokens = 12, cachedTokens = 80,
+            compactionProviderId = "provider-b", compactionProviderName = "Provider B",
+            compactionModel = "model-b", compactionModelDisplayName = "Summary B",
+            compactionUsesCustomModel = true,
+        )
+        val event = AgentEvent.ContextCompaction("op", "completed", usage = usage, archiveId = "fold-1")
+        val messages = projector.applyEvent("run", event, chat)
+        assertEquals(chat.single(), messages.first())
+        val notice = messages.last() as SystemNoticeMessageUi
+        assertEquals(usage.toUi().copy(requestKind = AgentTokenUsage.REQUEST_KIND_COMPACTION), notice.usage)
+        assertEquals("Provider B / Summary B (model-b)", notice.usage?.compactionExecutionLabel)
+        assertEquals(null, (messages.first() as AgentMessageUi).usage?.compactionModel)
+        val merged = AgentRunMessageProjector.mergeCompactionResultNotice("run", messages, true, "done")
+        assertSame(messages, merged)
+        val identityOnly = usage.copy(inputTokens = null, outputTokens = null, cachedTokens = null)
+        assertTrue(identityOnly.toUi().isEmpty)
+        assertEquals(null, (projector.applyEvent("run", event.copy(usage = identityOnly), chat).last() as SystemNoticeMessageUi).usage)
+        assertEquals(null, usage.toUi().copy(
+            compactionProviderId = null, compactionProviderName = null,
+            compactionModel = null, compactionModelDisplayName = null,
+        ).compactionExecutionLabel)
+    }
+
+    @Test
     fun compactionResultMergesIntoExistingMarkerInsteadOfAppending() {
         val projector = AgentRunMessageProjector(nowElapsedRealtime = { 1_000L })
         val runId = "run-compact"

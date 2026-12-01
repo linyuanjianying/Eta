@@ -50,9 +50,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +72,8 @@ import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.config.RequestCompactionTarget
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.model.ContextCompactionSettings
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
@@ -85,6 +89,9 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -226,6 +233,63 @@ private fun SettingsPageContent(
         val providerDisplayName = BuiltinProviders.defaultNameRes(provider.id, provider.name)?.let { stringResource(it) } ?: provider.name
         "$providerDisplayName / ${selectedModel?.displayName ?: stringResource(R.string.settings_model_not_selected)}"
     } ?: stringResource(R.string.settings_not_configured)
+
+    // Independent summary executor. Never derive this selection from the request-count target
+    // or resolve "follow main" against the global settings-page selection.
+    var contextCompactionReadRetry by remember { mutableIntStateOf(0) }
+    val contextCompactionSettingsFlow = remember(contextCompactionReadRetry) {
+        SettingsDataStore.contextCompactionSettingsFlow()
+            .map<ContextCompactionSettings, ContextCompactionSettingsLoadState> {
+                ContextCompactionSettingsLoadState.Ready(it)
+            }
+            .onStart { emit(ContextCompactionSettingsLoadState.Loading) }
+            .catch { emit(ContextCompactionSettingsLoadState.Failed) }
+    }
+    val contextCompactionState by contextCompactionSettingsFlow.collectAsStateWithLifecycle(
+        initialValue = ContextCompactionSettingsLoadState.Loading,
+    )
+    val contextCompactionEditor = rememberSaveable(saver = ContextCompactionModelSettingsEditor.Saver) {
+        ContextCompactionModelSettingsEditor()
+    }
+    val latestCompactionProviders by rememberUpdatedState(providers)
+    val saveContextCompactionModel: (ContextCompactionModelSettingsDraft) -> Unit = { draft ->
+        coroutineScope.launch {
+            val saved = contextCompactionEditor.save(draft, latestCompactionProviders) { settings ->
+                withContext(Dispatchers.IO) { SettingsDataStore.setContextCompactionSettings(settings) }
+            }
+            // Retry a terminated read flow after a successful write (e.g. recovery from invalid JSON).
+            if (saved && contextCompactionState is ContextCompactionSettingsLoadState.Failed) {
+                contextCompactionReadRetry++
+            }
+        }
+    }
+    val contextCompactionModelSummary = when (val state = contextCompactionState) {
+        ContextCompactionSettingsLoadState.Loading -> stringResource(R.string.settings_context_compaction_loading)
+        ContextCompactionSettingsLoadState.Failed -> stringResource(R.string.settings_context_compaction_read_failed)
+        is ContextCompactionSettingsLoadState.Ready -> {
+            val settings = state.settings
+            val resolved = providers.findEnabledContextCompactionModel(settings)
+            when {
+                settings.followsMainModel -> stringResource(R.string.settings_context_compaction_follow_main)
+                resolved != null -> stringResource(
+                    R.string.settings_context_compaction_selected,
+                    resolved.provider.contextCompactionLabel(providers),
+                    resolved.model.contextCompactionLabel(resolved.provider.models),
+                )
+                else -> stringResource(
+                    R.string.settings_context_compaction_unavailable,
+                    listOfNotNull(settings.providerId, settings.modelId).joinToString(" / "),
+                )
+            }
+        }
+    }
+    val openContextCompactionModelSettings: () -> Unit = {
+        when (val state = contextCompactionState) {
+            is ContextCompactionSettingsLoadState.Ready -> contextCompactionEditor.open(state.settings)
+            ContextCompactionSettingsLoadState.Failed -> contextCompactionReadRetry++
+            ContextCompactionSettingsLoadState.Loading -> Unit
+        }
+    }
 
     // prefs 绑定到 XposedService：service 到达时切换到 RemotePreferences（跨进程提交到
     // LSPosed 数据库）；未就绪时保持 null，UI 禁止修改。
@@ -524,6 +588,15 @@ private fun SettingsPageContent(
         title = stringResource(R.string.ui_set_up_7debf9),
         onBack = onBack,
         overlay = {
+            ContextCompactionModelSettingsDialog(
+                show = contextCompactionEditor.draft != null,
+                draft = contextCompactionEditor.draft ?: contextCompactionEditor.retainedDraft,
+                providers = providers,
+                saving = contextCompactionEditor.saving,
+                onDismiss = contextCompactionEditor::dismiss,
+                onDismissFinished = contextCompactionEditor::dismissFinished,
+                onSave = saveContextCompactionModel,
+            )
             RequestCompactionSettingsDialog(
                 show = requestCompactionDraft != null,
                 draft = requestCompactionDraft ?: retainedRequestCompactionDraft,
@@ -621,6 +694,14 @@ private fun SettingsPageContent(
                     key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
                     icon = Icons.Rounded.Compress,
                     history = enhancementHistory,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.settings_context_compaction_model),
+                    summary = contextCompactionModelSummary,
+                    startAction = { SettingsIcon(Icons.Rounded.Compress) },
+                    enabled = contextCompactionState !is ContextCompactionSettingsLoadState.Loading &&
+                        !contextCompactionEditor.saving,
+                    onClick = openContextCompactionModelSettings,
                 )
                 ArrowPreference(
                     title = stringResource(R.string.settings_request_compaction),

@@ -1128,6 +1128,11 @@ internal object AgentRuntimeWire {
         usage.ttftSteps?.let { putInt("${prefix}ttft_steps", it) }
         usage.decodeMs?.let { putLong("${prefix}decode_ms", it) }
         usage.decodeTokens?.let { putInt("${prefix}decode_tokens", it) }
+        usage.compactionProviderId?.let { putString("${prefix}compaction_provider_id", it) }
+        usage.compactionProviderName?.let { putString("${prefix}compaction_provider_name", it) }
+        usage.compactionModel?.let { putString("${prefix}compaction_model", it) }
+        usage.compactionModelDisplayName?.let { putString("${prefix}compaction_model_display_name", it) }
+        usage.compactionUsesCustomModel?.let { putBoolean("${prefix}compaction_uses_custom_model", it) }
     }
 
     private fun Bundle.getTokenUsage(prefix: String = "usage_"): AgentTokenUsage =
@@ -1146,6 +1151,13 @@ internal object AgentRuntimeWire {
             ttftSteps = optionalInt("${prefix}ttft_steps"),
             decodeMs = optionalLong("${prefix}decode_ms"),
             decodeTokens = optionalInt("${prefix}decode_tokens"),
+            compactionProviderId = getString("${prefix}compaction_provider_id"),
+            compactionProviderName = getString("${prefix}compaction_provider_name"),
+            compactionModel = getString("${prefix}compaction_model"),
+            compactionModelDisplayName = getString("${prefix}compaction_model_display_name"),
+            compactionUsesCustomModel = if (containsKey("${prefix}compaction_uses_custom_model")) {
+                getBoolean("${prefix}compaction_uses_custom_model")
+            } else null,
         )
 
     private fun decodeCustomHeaders(raw: String?): List<CustomHeader> =

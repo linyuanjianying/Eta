@@ -33,6 +33,7 @@ internal data class CompactionPaybackSummary(
     val turnsAfter: Int = 0,
     val paybackTurns: Int? = null,
     val paidBack: Boolean = false,
+    val costComparable: Boolean = true,
 )
 
 internal data class CacheDiagnosticsReport(
@@ -84,6 +85,7 @@ internal object CacheUsageDiagnostics {
             val compactionCached: Int,
             val compactionCacheWrite: Int,
             val compactionOutput: Int,
+            val costComparable: Boolean,
             var awaitingRebuild: Boolean = true,
             var postRebuildMiss: Int = 0,
             var postContextTokens: Int? = null,
@@ -106,6 +108,8 @@ internal object CacheUsageDiagnostics {
                                 compactionCached = breakdown?.cacheReadTokens ?: 0,
                                 compactionCacheWrite = breakdown?.cacheWriteTokens ?: 0,
                                 compactionOutput = message.usage?.outputTokens ?: 0,
+                                // Custom execution has no proven price equivalence with CHAT.
+                                costComparable = message.usage != null && message.usage.compactionUsesCustomModel != true,
                             )
                         }
                     }
@@ -198,7 +202,7 @@ internal object CacheUsageDiagnostics {
                     READ_PRICE_RATIO * beforeSize,
             )
             val savedPerTurn = max(0.0, (beforeSize - postSize) * READ_PRICE_RATIO)
-            val paybackTurns = if (savedPerTurn > 0.0 && beforeSize > postSize) {
+            val paybackTurns = if (compact.costComparable && savedPerTurn > 0.0 && beforeSize > postSize) {
                 ceil(oneTimeCost / savedPerTurn).toInt()
             } else {
                 null
@@ -214,6 +218,7 @@ internal object CacheUsageDiagnostics {
                 turnsAfter = compact.turnsAfter,
                 paybackTurns = paybackTurns,
                 paidBack = paybackTurns != null && compact.turnsAfter >= paybackTurns,
+                costComparable = compact.costComparable,
             )
         }
 

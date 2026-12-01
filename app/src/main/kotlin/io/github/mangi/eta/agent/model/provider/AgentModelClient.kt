@@ -28,6 +28,7 @@ import kotlinx.serialization.json.Json
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.mangi.eta.agent.model.AgentCompactionExecutor
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
@@ -131,6 +132,7 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
+        compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
@@ -266,6 +268,7 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            compactionExecutor = compactionExecutor,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -297,6 +300,9 @@ internal object AgentModelClient {
 
     private fun toolNames(tools: JSONArray): Set<String> =
         (0 until tools.length()).mapNotNullTo(mutableSetOf()) { toolName(tools.getJSONObject(it)) }
+
+    /** Validate an independent executor without starting another Agent loop. */
+    fun validateConfig(config: ModelConfig) = config.validate()
 
     private fun ModelConfig.validate() {
         require(baseUrl.isNotBlank()) {

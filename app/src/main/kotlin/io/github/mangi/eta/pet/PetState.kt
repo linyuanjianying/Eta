@@ -45,16 +45,24 @@ internal class PetReducer {
     private var pendingSerial = -1L
 
     @Synchronized
+    fun start(runId: String, target: PetTarget, now: Long): PetScene {
+        if (runId !in finished && runId !in runs) {
+            initialized = true
+            lastActivity = now
+            runs[runId] = PetRun(target)
+            if (notice?.target == target && notice?.mood == PetMood.ATTENTION) notice = null
+        }
+        return scene(now)
+    }
+
+    @Synchronized
     fun event(runId: String, target: PetTarget, event: AgentEvent, now: Long): PetScene {
         if (runId in finished) return scene(now)
         initialized = true
         lastActivity = now
         val old = runs[runId] ?: PetRun(target)
         when (event) {
-            is AgentEvent.RunStarted -> {
-                runs[runId] = PetRun(target)
-                if (notice?.target == target && notice?.mood == PetMood.ATTENTION) notice = null
-            }
+            is AgentEvent.RunStarted -> return start(runId, target, now)
             is AgentEvent.RunFinished, is AgentEvent.RunFailed -> finish(runId, target, event is AgentEvent.RunFailed, false, now)
             is AgentEvent.GuiControlChanged -> {
                 val waiting = when (event.status) {
@@ -73,6 +81,7 @@ internal class PetReducer {
             is AgentEvent.ToolFinished -> runs[runId] = old.copy(tools = old.tools - event.toolCallId)
             is AgentEvent.HostedToolFinished -> runs[runId] = old.copy(tools = old.tools - event.toolCallId)
             is AgentEvent.ContextCompaction -> runs[runId] = old.copy(compacting = event.phase == AgentEvent.ContextCompaction.PHASE_STARTED)
+            is AgentEvent.RoundStarted -> runs[runId] = old.copy(writing = false)
             is AgentEvent.AssistantBlockStart -> runs[runId] = old.copy(writing = event.kind == AgentEvent.AssistantBlockKind.TEXT)
             else -> Unit
         }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the full Tabler MIT notice in resource-shrunk release APKs. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/tabler_license" />

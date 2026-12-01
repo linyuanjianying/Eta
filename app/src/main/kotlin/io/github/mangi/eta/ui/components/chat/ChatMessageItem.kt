@@ -812,11 +812,13 @@ private fun ContextCompactionMarker(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = message.detail?.takeIf(String::isNotBlank)
-                    ?: stringResource(R.string.context_compaction),
+                text = listOfNotNull(
+                    message.detail?.takeIf(String::isNotBlank) ?: stringResource(R.string.context_compaction),
+                    message.usage?.compactionExecutionLabel,
+                ).joinToString("\n"),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -62,7 +62,7 @@
     <string name="pet_size_large">Large · 40 dp</string>
     <string name="pet_size_custom">Custom pet size, %1$d dp. Range 15–90 dp.</string>
     <string name="pet_quiet">Quiet mode</string>
-    <string name="pet_quiet_summary">Animate without reminder bubbles</string>
+    <string name="pet_quiet_summary">No automatic bubbles; tap the pet to check the current task</string>
     <string name="pet_restore">Show now / Restore overlay pet</string>
     <string name="pet_overlay_title">Android desktop overlay</string>
     <string name="pet_show_outside">Show outside Eta</string>
@@ -70,7 +70,7 @@
     <string name="pet_overlay_permission_summary">Off by default. Requests overlay permission when enabled.</string>
     <string name="pet_always">Always show</string>
     <string name="pet_always_summary">When off, show only during tasks, for reminders, or within 5 minutes of activity.</string>
-    <string name="pet_overlay_gestures">Tap to interact; double-tap to open the conversation needing attention. Long-press for a half-wheel menu. Drag to an edge to save its position, or onto × to hide it for today. The overlay hides while Eta is in the foreground, the device is locked, or phone control is active. The pet sleeps after 60 idle seconds; animations stop when the screen is off.</string>
+    <string name="pet_overlay_gestures">Tap for the current task and real progress, or an idle phrase; tap again to dismiss. Double-tap opens the conversation needing attention. Long-press for the half-wheel menu. Drag to an edge to save its position, or onto × to hide for today. Hides in Eta, while locked or during phone control. Sleeps after 60 idle seconds; animations stop with the screen off.</string>
     <string name="pet_assistant_hint">Ask / Voice uses the existing Eta assistant panel and voice settings. Screenshots need Eta accessibility and are added to the draft, never sent automatically or used to bypass system protection. The pet itself never calls a model.</string>
     <string name="pet_assets_title">Asset sources and usage rights</string>
     <string name="pet_assets_summary">DSH-TUI · Original artwork is not covered by the code license</string>
@@ -91,4 +91,29 @@
     <string name="pet_capture_unavailable">No complete screenshot is available. Protected screens are not captured.</string>
     <string name="pet_capture_failed">Could not capture the screen or open a draft.</string>
     <string name="pet_capture_notification">Tap to open the unsent screenshot draft</string>
+    <string name="pet_speech_background_task">Background task</string>
+    <string name="pet_speech_started">Starting: %1$s</string>
+    <string name="pet_speech_completed">Done: %1$s</string>
+    <string name="pet_speech_error">Task needs attention: %1$s</string>
+    <string name="pet_speech_confirmation">Your confirmation is needed: %1$s</string>
+    <string name="pet_speech_open_result">Tap to view result</string>
+    <string name="pet_speech_query_task">Task: %1$s</string>
+    <string name="pet_speech_progress_known">Step %1$d/%2$d · %3$d%%</string>
+    <string name="pet_speech_progress_percent">%1$d%% · %2$s</string>
+    <string name="pet_speech_progress_step">Step %1$d · %2$s</string>
+    <string name="pet_speech_progress_unknown">%1$s · Total progress unknown</string>
+    <string name="pet_speech_stage_thinking">Thinking</string>
+    <string name="pet_speech_stage_tool">Using a tool</string>
+    <string name="pet_speech_stage_shell">Running a command</string>
+    <string name="pet_speech_stage_web">Looking up information</string>
+    <string name="pet_speech_stage_image">Working with images</string>
+    <string name="pet_speech_stage_subagent">Coordinating a subtask</string>
+    <string name="pet_speech_stage_compacting">Organizing context</string>
+    <string name="pet_speech_stage_writing">Writing a reply</string>
+    <string name="pet_speech_stage_waiting">Waiting for your confirmation</string>
+    <string name="pet_speech_idle_0">Nothing running. I am here when you need me.</string>
+    <string name="pet_speech_idle_1">All quiet here. A little stretch?</string>
+    <string name="pet_speech_idle_2">Ready for the next little adventure.</string>
+    <string name="pet_speech_idle_3">Taking a tiny break beside you.</string>
+    <string name="pet_sprite_overlay_description">%1$s · %2$s. Tap for task progress or an idle phrase; tap again to dismiss. Double-tap to open the conversation, or long-press for the menu.</string>
 </resources>

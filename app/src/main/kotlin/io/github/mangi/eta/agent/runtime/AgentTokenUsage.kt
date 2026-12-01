@@ -15,6 +15,12 @@ internal data class AgentTokenUsage(
     val ttftSteps: Int? = null,
     val decodeMs: Long? = null,
     val decodeTokens: Int? = null,
+    // Compaction execution identity only; never include config, endpoints or credentials.
+    val compactionProviderId: String? = null,
+    val compactionProviderName: String? = null,
+    val compactionModel: String? = null,
+    val compactionModelDisplayName: String? = null,
+    val compactionUsesCustomModel: Boolean? = null,
 ) {
     val isEmpty: Boolean
         get() = contextTokens == null &&

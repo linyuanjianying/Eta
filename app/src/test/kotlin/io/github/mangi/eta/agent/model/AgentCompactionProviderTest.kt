@@ -6,6 +6,11 @@ import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.GeminiEndpointMode
+import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
+import io.github.mangi.eta.agent.model.provider.gemini.VertexGenerateContentProvider
+import java.util.concurrent.CopyOnWriteArrayList
 import io.github.mangi.eta.data.model.ProviderTypes
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
@@ -107,6 +112,78 @@ class AgentCompactionProviderTest {
                 assertFalse(body.toString().contains("BAD_INPUT"))
                 assertFalse(body.toString().contains("BAD_MESSAGES"))
                 assertTrue(body.toString().contains("总结以下历史"))
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
+    @Test
+    fun customCompactionExecutorHasNoHostedOrLocalToolsAcrossAllProtocols() {
+        listOf(
+            OpenAiChatCompletionsProvider, OpenAiResponsesProvider, AnthropicMessagesProvider,
+            GeminiInteractionsProvider, VertexGenerateContentProvider,
+        ).forEach { selectedProvider ->
+            val captured = CopyOnWriteArrayList<JSONObject>()
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                captured += JSONObject(exchange.requestBody.bufferedReader().readText())
+                val body = """{"error":{"code":"fixture_rejected"}}""".toByteArray()
+                exchange.sendResponseHeaders(400, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.start()
+            try {
+                val selectedConfig = AgentModelClient.ModelConfig(
+                    providerId = "summary-provider", providerName = "Summary Provider",
+                    providerType = when (selectedProvider) {
+                        AnthropicMessagesProvider -> ProviderTypes.ANTHROPIC
+                        GeminiInteractionsProvider, VertexGenerateContentProvider -> ProviderTypes.GEMINI
+                        else -> ProviderTypes.OPENAI_COMPATIBLE
+                    },
+                    baseUrl = "http://127.0.0.1:${server.address.port}", apiKey = "fixture",
+                    model = if (selectedProvider === VertexGenerateContentProvider) "gemini-4-argon" else "gemini-2.5-flash",
+                    systemPrompt = "PRIVATE_SUMMARY_SETTING",
+                    openAiEndpointMode = if (selectedProvider === OpenAiResponsesProvider) OpenAiEndpointMode.RESPONSES
+                        else OpenAiEndpointMode.CHAT_COMPLETIONS,
+                    geminiEndpointMode = if (selectedProvider === VertexGenerateContentProvider) GeminiEndpointMode.VERTEX_AI
+                        else GeminiEndpointMode.AI_STUDIO,
+                    vertexProject = "fixture-project", reasoningEffort = ReasoningEffort.DEFAULT,
+                    hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
+                    extraBodyJson = if (selectedProvider === VertexGenerateContentProvider) {
+                        """{"tools":[{"type":"web_search"}],"contents":"BAD_INPUT"}"""
+                    } else {
+                        """{"tools":[{"type":"web_search"}],"input":"BAD_INPUT"}"""
+                    },
+                    customBody = listOf(CustomBody("messages", JsonPrimitive("BAD_MESSAGES"))),
+                )
+                val mainConfig = selectedConfig.copy(model = "main-chat-model", systemPrompt = "PRIVATE_MAIN_PREFIX")
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "PRIVATE_MAIN_PREFIX"))
+                    .put(AgentConversationCodec.userMessage("历史任务", listOf(
+                        AgentModelClient.ModelImage("data:image/png;base64,PRIVATE_IMAGE", "image/png", 10),
+                    )))
+                    .put(JSONObject().put("role", "assistant").put("content", "真实历史结果 ".repeat(500)))
+                    .put(AgentConversationCodec.userTextMessage("当前请求"))
+                val failure = assertThrows(AgentModelFailure::class.java) {
+                    AgentContextCompactor(
+                        mainConfig, OpenAiChatCompletionsProvider, AgentRunController(),
+                        mainTools = AgentToolCatalog.build(terminalTools = false, browserTools = false),
+                        mainSessionId = "main-session", enableCacheReuse = true,
+                        compactionExecutor = {
+                            AgentCompactionExecutor(selectedConfig, ProviderClientFactory.getClient(selectedConfig))
+                        },
+                    ).compactWithOutcome(messages, 1, emptySet())
+                }
+                assertEquals("HTTP_400", failure.code)
+                assertEquals("A custom executor must not retry the cached-prefix path", 1, captured.size)
+                val body = captured.single()
+                assertFalse(body.has("tools"))
+                assertFalse(body.has("tool_choice"))
+                listOf("PRIVATE_MAIN_PREFIX", "PRIVATE_SUMMARY_SETTING", "PRIVATE_IMAGE", "BAD_INPUT", "BAD_MESSAGES").forEach {
+                    assertFalse("${selectedProvider.id} leaked $it", body.toString().contains(it))
+                }
+                assertTrue(body.toString().contains("历史任务"))
+                assertTrue(body.toString().contains("真实历史结果"))
             } finally {
                 server.stop(0)
             }

@@ -861,4 +861,9 @@ internal fun AgentTokenUsage.toUi(): TokenUsageUi =
         ttftSteps = ttftSteps,
         decodeMs = decodeMs,
         decodeTokens = decodeTokens,
+        compactionProviderId = compactionProviderId,
+        compactionProviderName = compactionProviderName,
+        compactionModel = compactionModel,
+        compactionModelDisplayName = compactionModelDisplayName,
+        compactionUsesCustomModel = compactionUsesCustomModel,
     )

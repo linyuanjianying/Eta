@@ -64,6 +64,7 @@ internal class PetOverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var renderPending = false
     private val renderTask = Runnable { renderPending = false; renderNow() }
+    private val speechDeadline = Runnable { PetSpeechRuntime.tick(); render() }
     private lateinit var wm: WindowManager
     private lateinit var accessibility: AccessibilityManager
     private var sprite: PetSpriteView? = null
@@ -73,8 +74,7 @@ internal class PetOverlayService : Service() {
     private var boundScene: PetScene? = null
     private var boundBodyDp = Float.NaN
     private var layoutBounds: Rect? = null
-    private var bubble: TextView? = null
-    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var speechWindow: PetSpeechBubbleWindow? = null
     private var menu: View? = null
     private var wheel: PetWheelView? = null
     private var menuParams: WindowManager.LayoutParams? = null
@@ -112,6 +112,15 @@ internal class PetOverlayService : Service() {
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
         accessibility = getSystemService(AccessibilityManager::class.java)
+        speechWindow = PetSpeechBubbleWindow(this, wm) { bound ->
+            if (canInteract()) {
+                PetSpeechRuntime.dismiss(bound.serial)
+                if (bound.important) {
+                    dismissBubble()
+                    safeAction { PetActions.open(this@PetOverlayService, bound.target) }
+                } else render()
+            }
+        }
         accessibility.addTouchExplorationStateChangeListener(explorationListener)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.pet_notification_channel), NotificationManager.IMPORTANCE_LOW))
@@ -130,6 +139,7 @@ internal class PetOverlayService : Service() {
         scope.launch { PetStore.library.collect { render() } }
         scope.launch { PetStore.foreground.collect { if (it) removeAll(); render() } }
         scope.launch { PetRuntime.scene.collect { if (it.guiBusy) removeAll(); render() } }
+        scope.launch { PetSpeechRuntime.state.collect { render() } }
         // No wakelock. Coalesce state emissions and the time-based visibility check into one pass.
         scope.launch {
             while (alive) {
@@ -147,8 +157,8 @@ internal class PetOverlayService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
-        alive = false; handler.removeCallbacks(renderTask); renderPending = false
-        removeAll(); scope.cancel()
+        alive = false; handler.removeCallbacks(renderTask); handler.removeCallbacks(speechDeadline); renderPending = false
+        removeAll(); speechWindow = null; scope.cancel()
         accessibility.removeTouchExplorationStateChangeListener(explorationListener)
         runCatching { unregisterReceiver(screenReceiver) }
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -204,6 +214,10 @@ internal class PetOverlayService : Service() {
     }
     private fun renderNow() {
         if (!alive) return
+        handler.removeCallbacks(speechDeadline)
+        val speechState = PetSpeechRuntime.state.value
+        val speechNow = SystemClock.elapsedRealtime()
+        speechState.nextUpdateAt?.let { handler.postDelayed(speechDeadline, (it - speechNow).coerceAtLeast(0)) }
         val s = PetStore.settings.value
         val scene = PetRuntime.scene.value
         val now = System.currentTimeMillis()
@@ -247,6 +261,9 @@ internal class PetOverlayService : Service() {
             if (!add(host, p)) return
             sprite = v; spriteHost = host; spriteParams = p
             v.onOpen = { if (sprite === v && canInteract()) safeAction { PetActions.open(this, PetRuntime.scene.value.target) } }
+            v.onSingleTap = {
+                if (sprite === v && canInteract()) PetSpeechRuntime.tap()
+            }
             v.onMenu = { rx, ry -> if (sprite === v) showMenu(rx, ry) }
             v.onWheel = { rx, ry, up -> if (sprite === v) wheelMove(rx, ry, up) }
             v.onDrag = { dx, dy, end, rx, ry -> if (sprite === v) drag(dx, dy, end, rx, ry) }
@@ -258,9 +275,6 @@ internal class PetOverlayService : Service() {
             }
         }
         if (!frozen) {
-            if (boundPack !== pack || boundBodyDp != bodyDp || boundScene?.mood != scene.mood || boundScene?.count != scene.count) {
-                view.bind(pack, scene, bodyDp); boundPack = pack; boundScene = scene; boundBodyDp = bodyDp
-            }
             spriteParams?.let { p ->
                 if (p.x != x || p.y != y || p.width != w || p.height != h) {
                     p.x = x; p.y = y; p.width = w; p.height = h
@@ -269,49 +283,40 @@ internal class PetOverlayService : Service() {
             }
         }
         layoutBounds = Rect(screen)
-        val alpha = if (!frozen && scene.count == 0 && scene.notice == null && now - scene.lastActivity > 10_000) .55f else 1f
+        val speech = speechState.bubble?.takeIf { it.visible(speechNow, s.quiet) }
+        val showingSpeech = when {
+            dragging || menu != null -> { dismissBubble(); false }
+            speech == null -> { speechWindow?.hide(immediate = s.quiet && speechState.bubble != null); false }
+            else -> renderSpeech(screen, pack, speech)
+        }
+        if (!frozen) {
+            val displayScene = if (showingSpeech && speech != null) scene.copy(mood = speech.mood(scene.mood)) else scene
+            if (boundPack !== pack || boundBodyDp != bodyDp || boundScene?.mood != displayScene.mood || boundScene?.count != displayScene.count) {
+                view.bind(pack, displayScene, bodyDp); boundPack = pack; boundScene = displayScene; boundBodyDp = bodyDp
+            }
+        }
+        val alpha = if (!frozen && !showingSpeech && scene.count == 0 && scene.notice == null && now - scene.lastActivity > 10_000) .55f else 1f
         if (view.alpha != alpha) view.alpha = alpha
-        if (!s.quiet && scene.notice != null && !frozen) showBubble(scene.notice, screen)
-        else dismissBubble()
     }
-    private fun showBubble(notice: PetNotice, screen: Rect) {
-        val pet = spriteParams ?: return
-        val b = bubble ?: TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 13f; maxLines = 3
-            setPadding(dp(12), dp(8), dp(12), dp(8)); background = rounded(Color.rgb(40, 46, 66))
-            setOnClickListener {
-                if (canInteract()) safeAction { PetActions.open(this@PetOverlayService, PetRuntime.scene.value.notice?.target) }
-            }
-            var downX = 0f; var downY = 0f
-            setOnTouchListener { v, e ->
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.rawX; downY = e.rawY }
-                if (e.actionMasked == MotionEvent.ACTION_UP && downY - e.rawY > dp(24) && abs(e.rawX - downX) < downY - e.rawY) {
-                    v.isPressed = false; PetRuntime.dismissNotice(); dismissBubble(); true
-                } else false
-            }
+
+    /** Read geometry only. Keep the bubble clear of the body and every declared input region. */
+    private fun renderSpeech(screen: Rect, pack: PetPack, bubble: PetSpeechBubble): Boolean {
+        val pet = spriteParams ?: return false
+        val scale = pet.width / pack.width // The pet overlay uses an integer physical-pixel scale.
+        fun rect(box: PetBox) = Rect(pet.x + box.x * scale, pet.y + box.y * scale,
+            pet.x + (box.x + box.w) * scale, pet.y + (box.y + box.h) * scale)
+        val body = rect(pack.body)
+        val protectedArea = Rect(body)
+        val hit = pack.hitBoxes
+        if (hit == null) pack.animations.values.forEach { protectedArea.union(rect(it.box)) }
+        else {
+            protectedArea.union(rect(hit.default)); protectedArea.union(rect(hit.wide)); protectedArea.union(rect(hit.sleeping))
+            hit.byAnimation.values.forEach { protectedArea.union(rect(it)) }
         }
-        val text = getString(R.string.pet_bubble_open, petMoodLabel(notice.mood))
-        if (b.text.toString() != text) b.text = text
-        val w = dp(172).coerceAtMost(screen.width())
-        b.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(screen.height(), View.MeasureSpec.AT_MOST))
-        val h = b.measuredHeight
-        val y = when {
-            pet.y - dp(8) - h >= screen.top -> pet.y - dp(8) - h
-            pet.y + pet.height + dp(8) + h <= screen.bottom -> pet.y + pet.height + dp(8)
-            else -> { dismissBubble(); return }
-        }
-        val x = (pet.x + pet.width / 2 - w / 2).coerceIn(screen.left, screen.right - w)
-        val p = bubbleParams
-        if (p == null) {
-            val next = params(w, h, x, y)
-            if (add(b, next)) { bubble = b; bubbleParams = next }
-        } else if (p.x != x || p.y != y || p.width != w || p.height != h) {
-            p.x = x; p.y = y; p.width = w; p.height = h; update(b, p)
-        }
+        return speechWindow?.render(bubble, screen, body, protectedArea) == true
     }
     private fun rounded(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(18).toFloat() }
-    private fun dismissBubble() { val old = bubble; bubble = null; bubbleParams = null; remove(old) }
+    private fun dismissBubble() { speechWindow?.hide(immediate = true) }
     private fun dismissMenu() {
         val old = menu; menu = null; wheel = null; menuParams = null; longMoved = false
         remove(old)
@@ -424,7 +429,7 @@ internal class PetOverlayService : Service() {
                 cancelledStream = false; gestureCancelled = false; spriteTouchActive = true
                 touchX = event.rawX; touchY = event.rawY
                 touchStartX = spriteParams?.x ?: 0; touchStartY = spriteParams?.y ?: 0
-                gestureBounds = bounds(); dismissMenu(); dismissBubble()
+                gestureBounds = bounds(); dismissMenu()
             }
             if (cancelledStream) return true
             if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN || !canInteract()) {
@@ -557,13 +562,27 @@ internal class PetOverlayService : Service() {
         val b = bounds()
         if (b.isEmpty) return
         val right = PetStore.settings.value.rightEdge
-        val required = PetWheelView.requiredSize(this, labels)
-        val listMode = accessibility.isTouchExplorationEnabled || resources.configuration.fontScale > 1.3f ||
-            b.width() < required.first || b.height() < required.second
-        val w = if (listMode) dp(248).coerceAtMost(b.width()) else required.first
-        val h = if (listMode) dp(350).coerceAtMost(b.height()) else required.second
-        val x = if (right) b.right - w else b.left
-        val y = (ry.roundToInt() - h / 2).coerceIn(b.top, b.bottom - h)
+        val pet = sprite ?: return
+        val pack = boundPack ?: return
+        if (pet.width <= 0 || pet.height <= 0) return
+        val location = IntArray(2); pet.getLocationOnScreen(location)
+        val scale = pet.width.toFloat() / pack.width
+        val body = pack.body
+        // The real visible body, not the transparent sprite canvas or the user's finger, is the hub.
+        val centerX = (body.x + body.w / 2f) * scale
+        val centerY = (body.y + body.h / 2f) * scale
+        val touch = pet.touchBounds()
+        val halfWidth = maxOf(body.w * scale / 2, abs(touch.left - centerX), abs(touch.right - centerX))
+        val halfHeight = maxOf(body.h * scale / 2, abs(touch.top - centerY), abs(touch.bottom - centerY))
+        val placement = PetWheelGeometry.fit(b.left, b.top, b.right, b.bottom,
+            location[0] + centerX, location[1] + centerY, halfWidth, halfHeight,
+            resources.displayMetrics.density, right, labels.size)
+        // If the anchored circle cannot fit near an edge, use the accessible list; never shift its hub away from the pet.
+        val listMode = accessibility.isTouchExplorationEnabled || resources.configuration.fontScale > 1.3f || placement == null
+        val w = if (listMode) dp(248).coerceAtMost(b.width()) else checkNotNull(placement).width
+        val h = if (listMode) dp(350).coerceAtMost(b.height()) else checkNotNull(placement).height
+        val x = if (listMode) { if (right) b.right - w else b.left } else checkNotNull(placement).left
+        val y = if (listMode) (ry.roundToInt() - h / 2).coerceIn(b.top, b.bottom - h) else checkNotNull(placement).top
         val p = params(w, h, x, y).apply { flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH }
         val v = if (listMode) {
             ScrollView(this).apply {
@@ -578,7 +597,11 @@ internal class PetOverlayService : Service() {
                     }
                 })
             }
-        } else PetWheelView(this, right, labels, ::execute).also { it.onDismiss = { dismissMenu(); render() }; wheel = it }
+        } else PetWheelView(this, checkNotNull(placement), labels, ::execute).also {
+            it.onDismiss = { dismissMenu(); render() }
+            it.beginGesture() // Start a fresh dwell timer only after the finger reaches a function icon.
+            wheel = it
+        }
         v.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { dismissMenu(); render(); true } else false
         }
@@ -603,8 +626,11 @@ internal class PetOverlayService : Service() {
             v.clearSelection(); null
         } else v.point(rx - location[0], ry - location[1])
         if (up) {
-            if (longMoved) { if (selected != null) execute(selected) else { dismissMenu(); render() } }
-            else v.clearSelection()
+            val explained = v.finishGesture()
+            // A tooltip hold is consumed just like a native long-click; release must not execute it.
+            if (longMoved && !explained) {
+                if (selected != null) execute(selected) else { dismissMenu(); render() }
+            }
         }
     }
     private fun execute(index: Int) {

@@ -45,6 +45,8 @@ internal object PetFrameCache {
 /** Same native Canvas renderer for in-app Compose AndroidView and WindowManager overlay. */
 internal class PetSpriteView(context: Context) : View(context) {
     var onOpen: () -> Unit = {}
+    /** Overlay-only query action; null preserves the in-app pet's original interaction. */
+    var onSingleTap: (() -> Unit)? = null
     var onMenu: (Float, Float) -> Unit = { _, _ -> }
     var onDrag: (Float, Float, Boolean, Float, Float) -> Unit = { _, _, _, _, _ -> }
     var onWheel: (Float, Float, Boolean) -> Unit = { _, _, _ -> }
@@ -76,6 +78,8 @@ internal class PetSpriteView(context: Context) : View(context) {
     private var loading: Job? = null
     private var dragging = false
     private var wheel = false
+    private var cancelledTouchStream = true
+    private var pendingSingleTap = false
     private var downRawX = 0f
     private var downRawY = 0f
     private var dragRawX = 0f
@@ -88,6 +92,8 @@ internal class PetSpriteView(context: Context) : View(context) {
         override fun onDown(e: MotionEvent): Boolean = true
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            if (!pendingSingleTap || !isAttachedToWindow) return false
+            pendingSingleTap = false
             PetRuntime.touch()
             react(if (e.x < width / 2f) "tapLeft" else "tapRight")
             performClick()
@@ -95,14 +101,17 @@ internal class PetSpriteView(context: Context) : View(context) {
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            pendingSingleTap = false
             PetRuntime.touch(); react("tickle"); onOpen(); return true
         }
 
         override fun onLongPress(e: MotionEvent) {
+            pendingSingleTap = false
             if (!dragging) { wheel = true; onMenu(e.rawX, e.rawY) }
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            pendingSingleTap = false
             if (wheel) return true
             if (!dragging) {
                 dragging = true
@@ -164,8 +173,8 @@ internal class PetSpriteView(context: Context) : View(context) {
             chooseBonusIntro(next, scene.mood, now)
         }
 
-        val description = context.getString(io.github.mangi.eta.R.string.pet_sprite_description,
-            context.petPackName(next.id, next.name), context.petMoodLabel(scene.mood))
+        val description = context.getString(if (onSingleTap != null) io.github.mangi.eta.R.string.pet_sprite_overlay_description
+            else io.github.mangi.eta.R.string.pet_sprite_description, context.petPackName(next.id, next.name), context.petMoodLabel(scene.mood))
         if (contentDescription != description) contentDescription = description
         val selectionChanged = chooseAnimation()
         notifyTouchBoundsChanged()
@@ -334,6 +343,8 @@ internal class PetSpriteView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        cancelPendingGestures()
+        cancelledTouchStream = true
         if (dragging) onDrag(0f, 0f, true, downRawX, downRawY)
         dragging = false; wheel = false
         pauseAnimationClock()
@@ -410,18 +421,34 @@ internal class PetSpriteView(context: Context) : View(context) {
         notifyTouchBoundsChanged()
     }
 
+    private fun cancelPendingGestures() {
+        pendingSingleTap = false
+        val cancel = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        try { gestures.onTouchEvent(cancel) } finally { cancel.recycle() }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
             val hit = touchBounds()
             if (hit.isEmpty || event.x < hit.left || event.x >= hit.right ||
                 event.y < hit.top || event.y >= hit.bottom) return false
             dragging = false; wheel = false
+            cancelledTouchStream = false; pendingSingleTap = true
             downRawX = event.rawX; downRawY = event.rawY
             dragRawX = downRawX; dragRawY = downRawY
             parent?.requestDisallowInterceptTouchEvent(true)
+            gestures.onTouchEvent(event)
         }
-        gestures.onTouchEvent(event)
-        val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (action != MotionEvent.ACTION_DOWN && !cancelledTouchStream &&
+            action != MotionEvent.ACTION_POINTER_DOWN && action != MotionEvent.ACTION_CANCEL) {
+            gestures.onTouchEvent(event)
+        }
+        val cancelled = action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN
+        if (cancelled) {
+            if (!cancelledTouchStream) cancelPendingGestures()
+            cancelledTouchStream = true
+        }
         if (wheel) {
             // Force the existing wheel callback to dismiss without ever selecting on cancellation.
             if (cancelled) onWheel(-100_000f, -100_000f, true)
@@ -435,13 +462,18 @@ internal class PetSpriteView(context: Context) : View(context) {
                     if (cancelled) downRawY else event.rawY)
                 overrideUntil = 0L; PetRuntime.touch(); chooseAnimation(); invalidate()
             }
+            if (cancelled) pendingSingleTap = false
             dragging = false; wheel = false
             parent?.requestDisallowInterceptTouchEvent(false)
         }
         return true
     }
 
-    override fun performClick(): Boolean { super.performClick(); return true }
+    override fun performClick(): Boolean {
+        super.performClick()
+        onSingleTap?.invoke()
+        return true
+    }
 
     companion object {
         private const val MAX_VIEW_SIDE_PX = 2048

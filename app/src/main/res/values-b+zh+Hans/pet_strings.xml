@@ -62,7 +62,7 @@
     <string name="pet_size_large">大 · 40 dp</string>
     <string name="pet_size_custom">自定义宠物大小，%1$d dp，范围 15–90 dp</string>
     <string name="pet_quiet">安静模式</string>
-    <string name="pet_quiet_summary">只做动作，不冒提醒气泡</string>
+    <string name="pet_quiet_summary">不主动弹出气泡，单击仍可查询当前任务</string>
     <string name="pet_restore">立即显示 / 恢复悬浮宠物</string>
     <string name="pet_overlay_title">Android 桌面悬浮窗</string>
     <string name="pet_show_outside">App 外显示</string>
@@ -70,7 +70,7 @@
     <string name="pet_overlay_permission_summary">默认关闭，开启时申请悬浮窗权限</string>
     <string name="pet_always">一直显示</string>
     <string name="pet_always_summary">关闭时：任务进行中、有提醒，或最近 5 分钟有活动才显示</string>
-    <string name="pet_overlay_gestures">单击逗它，双击打开最需要看的对话；长按展开半轮盘，拖动贴边并记住位置，拖到 × 今天不再显示。悬浮宠物在 App 前台、锁屏、手机操控期间自动隐藏。60 秒空闲后睡觉，熄屏停止动画。</string>
+    <string name="pet_overlay_gestures">单击查询当前任务与真实进度，空闲时说一句闲聊，再点收起；双击打开需要看的对话。长按展开半轮盘，拖动贴边并记住位置，拖到 × 今天不再显示。App 前台、锁屏、手机操控期间隐藏。60 秒空闲后睡觉，熄屏停止动画。</string>
     <string name="pet_assistant_hint">问一句 / 语音使用 Eta 现有助理面板与语音设置。截图需要 Eta 无障碍，只放入草稿，不自动发送，也不绕过系统保护。宠物本身不主动调用模型。</string>
     <string name="pet_assets_title">素材来源与授权说明</string>
     <string name="pet_assets_summary">DSH-TUI · 原版美术不属于项目代码许可证</string>
@@ -91,4 +91,29 @@
     <string name="pet_capture_unavailable">未取得完整截图，系统保护页面不会截图</string>
     <string name="pet_capture_failed">截图或打开草稿失败</string>
     <string name="pet_capture_notification">点此打开未发送的截图草稿</string>
+    <string name="pet_speech_background_task">后台任务</string>
+    <string name="pet_speech_started">开始任务：%1$s</string>
+    <string name="pet_speech_completed">完成啦：%1$s</string>
+    <string name="pet_speech_error">任务遇到问题：%1$s</string>
+    <string name="pet_speech_confirmation">需要你确认：%1$s</string>
+    <string name="pet_speech_open_result">点此查看详情</string>
+    <string name="pet_speech_query_task">当前任务：%1$s</string>
+    <string name="pet_speech_progress_known">第 %1$d/%2$d 步 · %3$d%%</string>
+    <string name="pet_speech_progress_percent">%1$d%% · %2$s</string>
+    <string name="pet_speech_progress_step">第 %1$d 步 · %2$s</string>
+    <string name="pet_speech_progress_unknown">%1$s · 总进度未知</string>
+    <string name="pet_speech_stage_thinking">正在思考</string>
+    <string name="pet_speech_stage_tool">正在使用工具</string>
+    <string name="pet_speech_stage_shell">正在执行命令</string>
+    <string name="pet_speech_stage_web">正在查找信息</string>
+    <string name="pet_speech_stage_image">正在处理图片</string>
+    <string name="pet_speech_stage_subagent">正在协调子任务</string>
+    <string name="pet_speech_stage_compacting">正在整理上下文</string>
+    <string name="pet_speech_stage_writing">正在撰写回复</string>
+    <string name="pet_speech_stage_waiting">正在等待你确认</string>
+    <string name="pet_speech_idle_0">现在没有任务，有事随时叫我呀。</string>
+    <string name="pet_speech_idle_1">这会儿很安静，伸个懒腰吧。</string>
+    <string name="pet_speech_idle_2">准备好迎接下一个小任务啦。</string>
+    <string name="pet_speech_idle_3">陪你在这里歇一小会儿。</string>
+    <string name="pet_sprite_overlay_description">%1$s · %2$s。单击查询任务进度或听一句闲聊，再点收起；双击打开对话，长按菜单。</string>
 </resources>
