@@ -111,6 +111,7 @@ See [Device Support & Permissions](docs/ROOTLESS_SUPPORT.md) for full details.
 - [Agent Runtime](docs/AGENT_RUNTIME.md) — Agent loop, providers, steering, file tools, and recovery
 - [Voice Setup](docs/VOICE.md) — Online speech recognition and synthesis configuration
 - [Characters](docs/CHARACTERS.md) — Tavern card compatibility, worldbooks, and story memory
+- [Desktop pet](docs/desktop-pet.md) — task animations, Android overlay, and pet-pack import (Chinese)
 - [HyperOS System Entry](docs/HYPEROS_SYSTEM_ENTRY.md) — Power-button routing and Circle to Search on HyperOS
 - [Native Terminal Components](docs/TERMINAL_NATIVE.md) — Building bundled PTY and PRoot components
 

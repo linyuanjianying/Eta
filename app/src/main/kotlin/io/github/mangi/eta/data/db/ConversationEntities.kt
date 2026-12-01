@@ -143,4 +143,6 @@ internal data class ConversationMessageEntity(
     @ColumnInfo(name = "result_summary") val resultSummary: String? = null,
     @ColumnInfo(name = "image_count") val imageCount: Int = 0,
     @ColumnInfo(name = "tools_json") val toolsJson: String = "[]",
+    /** Allowlisted, non-sensitive compaction identity; null means attribution is unknown. */
+    @ColumnInfo(name = "compaction_model_json") val compactionModelJson: String? = null,
 )

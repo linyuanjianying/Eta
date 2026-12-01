@@ -24,6 +24,7 @@ internal class AgentContextCompactor(
     private val mainSessionId: String? = null,
     private val messageProjector: ((JSONArray) -> JSONArray)? = null,
     private val enableCacheReuse: Boolean = false,
+    private val compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
 ) {
     data class CompactionOutcome(
         val messages: JSONArray,
@@ -31,6 +32,11 @@ internal class AgentContextCompactor(
         val coveredUserTurns: Int,
         val usage: AgentTokenUsage?,
         val llmMs: Long,
+        // Attribution only: never expose the executor's credentials in snapshots or events.
+        val providerId: String,
+        val providerName: String,
+        val model: String,
+        val modelDisplayName: String,
     )
 
     fun compact(
@@ -80,8 +86,18 @@ internal class AgentContextCompactor(
             message.copy(content = text, contentJson = "", reasoningContent = "")
         }
 
+        // A null resolver result follows this run's config/provider, not the global default model.
+        // Every explicit executor is isolated, even if it happens to select the same model.
+        val customExecutor = compactionExecutor?.invoke()
+        customExecutor?.let { AgentModelClient.validateConfig(it.config) }
+        val executionConfig = customExecutor?.config?.copy(
+            hostedWebSearchEnabled = false,
+            supportsSearchSuggestions = false,
+        ) ?: config
+        val executionProvider = customExecutor?.provider ?: provider
+
         // 沿用当前会话前缀与工具目录发起摘要请求以复用缓存；不投影屏幕上下文与待消费截图。
-        val mainPrefixMessages = if (enableCacheReuse) {
+        val mainPrefixMessages = if (customExecutor == null && enableCacheReuse) {
             val rawPrefix = JSONArray()
             for (index in 0 until systemCount) {
                 rawPrefix.put(JSONObject(messages.getJSONObject(index).toString()).apply {
@@ -101,13 +117,14 @@ internal class AgentContextCompactor(
         }
 
         val summaryResult = AgentContextSummarizer(
-            config = config,
-            provider = provider,
+            config = executionConfig,
+            provider = executionProvider,
             controller = controller,
             roleplay = roleplay,
             mainPrefixMessages = mainPrefixMessages,
-            mainTools = mainTools,
-            mainSessionId = mainSessionId,
+            mainTools = mainTools.takeIf { customExecutor == null },
+            // An explicit executor must never share the CHAT session or its opaque provider state.
+            mainSessionId = mainSessionId.takeIf { customExecutor == null },
             hasProtectedUser = protectedUser != null,
         ).summarizeWithUsage(safe)
 
@@ -171,8 +188,18 @@ internal class AgentContextCompactor(
             messages = result,
             archiveId = archiveId,
             coveredUserTurns = covered,
-            usage = summaryResult.usage,
+            usage = summaryResult.usage?.copy(
+                compactionProviderId = executionConfig.providerId,
+                compactionProviderName = executionConfig.providerName,
+                compactionModel = executionConfig.model,
+                compactionModelDisplayName = executionConfig.modelDisplayName,
+                compactionUsesCustomModel = customExecutor != null,
+            ),
             llmMs = summaryResult.llmMs,
+            providerId = executionConfig.providerId,
+            providerName = executionConfig.providerName,
+            model = executionConfig.model,
+            modelDisplayName = executionConfig.modelDisplayName,
         )
     }
 

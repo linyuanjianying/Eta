@@ -27,6 +27,7 @@ internal class AgentContextSession(
     private val mainSessionId: String = operationId,
     private val messageProjector: ((JSONArray) -> JSONArray)? = null,
     private val enableCacheReuse: Boolean = false,
+    private val compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
 ) {
     private val contextWindow = config.knownContextWindow
     private var inputTokens: Int? = null
@@ -115,6 +116,8 @@ internal class AgentContextSession(
                 mainSessionId = mainSessionId,
                 messageProjector = messageProjector,
                 enableCacheReuse = enableCacheReuse,
+                // Resolve only inside the compaction transaction, never while preparing ordinary CHAT.
+                compactionExecutor = compactionExecutor,
             ).compactWithOutcome(
                 messages, systemCount, sensitiveIds(),
             )

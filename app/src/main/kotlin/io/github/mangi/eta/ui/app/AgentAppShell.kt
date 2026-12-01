@@ -40,6 +40,7 @@ import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.LocalGlassBackdropVisualActive
 import io.github.mangi.eta.ui.components.RoleplayChatUi
 import io.github.mangi.eta.ui.components.TopBarBackButton
 import io.github.mangi.eta.ui.components.TopBarBackdrop
@@ -127,7 +128,11 @@ internal fun AgentAppShell(
     val pageContent: @Composable () -> Unit = {
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
-        val pageBackdrop = rememberGlassBackdrop()
+        val pageBackdrop = if (isCurrentRoute && currentRoute !is AppRoute.Settings) {
+            rememberGlassBackdrop()
+        } else {
+            null
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -203,13 +208,18 @@ internal fun AgentAppShell(
         }
     }
 
+    val activeShellContent: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdropVisualActive provides isCurrentRoute) {
+            shellContent()
+        }
+    }
     if (LocalChatImagePreviewer.current != null) {
         Box(modifier = modifier.fillMaxSize()) {
-            shellContent()
+            activeShellContent()
         }
     } else {
         ChatImagePreviewHost(modifier = modifier) {
-            shellContent()
+            activeShellContent()
         }
     }
 }
@@ -477,6 +487,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.SpeechRecognition -> stringResource(R.string.speech_recognition_title)
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
     is AppRoute.SpeechOss -> stringResource(R.string.speech_oss_title)
+    is AppRoute.PetSettings -> stringResource(R.string.pet_title)
     is AppRoute.AppearanceSettings -> stringResource(R.string.appearance_title)
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
     is AppRoute.Memory -> stringResource(R.string.route_memory)

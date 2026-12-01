@@ -9,6 +9,7 @@ import androidx.core.content.IntentCompat
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.components.ACTION_SPEECH_SETTINGS
+import io.github.mangi.eta.pet.PetCaptureFiles
 internal fun conversationHandoffStartMode(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
@@ -22,6 +23,7 @@ data class IncomingShareRequest(
     val uris: List<String> = emptyList(),
     val mimeType: String? = null,
     val text: String? = null,
+    val petCaptureToken: String? = null,
 )
 
 internal data class MainActivityLaunchRequests(
@@ -32,8 +34,13 @@ internal data class MainActivityLaunchRequests(
     val sharedContent: IncomingShareRequest? = null,
     val speechSettings: Boolean = false,
     val terminal: Boolean = false,
+    val petSettings: Boolean = false,
 ) {
     fun accept(intent: Intent?): MainActivityLaunchRequests = when (intent?.action) {
+        PetCaptureFiles.ACTION_OPEN -> intent.getStringExtra(PetCaptureFiles.EXTRA_TOKEN)
+            ?.takeIf(PetCaptureFiles::validToken)
+            ?.let { copy(sharedContent = IncomingShareRequest(petCaptureToken = it)) } ?: this
+        io.github.mangi.eta.pet.PetActions.OPEN_SETTINGS -> copy(petSettings = true)
         MainActivity.ACTION_OPEN_TERMINAL -> copy(terminal = true)
         ACTION_SPEECH_SETTINGS -> copy(speechSettings = true)
         MainActivity.ACTION_OPEN_CONVERSATION_ID -> copy(
@@ -73,9 +80,11 @@ internal data class MainActivityLaunchRequests(
                 putStringArrayList("share_uris", ArrayList(share.uris))
                 putString("share_mime_type", share.mimeType)
                 putString("share_text", share.text)
+                putString("pet_capture_token", share.petCaptureToken)
             }
             putBoolean("speech_settings", speechSettings)
             putBoolean("terminal", terminal)
+            putBoolean("pet_settings", petSettings)
         })
     }
 
@@ -94,6 +103,7 @@ internal data class MainActivityLaunchRequests(
                 .orEmpty()
             val shareText = saved.getString("share_text")?.takeIf(String::isNotBlank)
             val shareMimeType = saved.getString("share_mime_type")?.takeIf(String::isNotBlank)
+            val captureToken = saved.getString("pet_capture_token")?.takeIf(PetCaptureFiles::validToken)
             return MainActivityLaunchRequests(
                 assistantConversationKey = saved.getString("assistant_conversation_key"),
                 conversationId = saved.getString("conversation_id"),
@@ -101,15 +111,17 @@ internal data class MainActivityLaunchRequests(
                     ArchivedConversationRequest(source, key)
                 } else null,
                 scheduledTaskId = saved.getString("scheduled_task_id"),
-                sharedContent = if (shareUris.isNotEmpty() || shareText != null) {
+                sharedContent = if (shareUris.isNotEmpty() || shareText != null || captureToken != null) {
                     IncomingShareRequest(
                         uris = shareUris,
                         mimeType = shareMimeType,
                         text = shareText,
+                        petCaptureToken = captureToken,
                     )
                 } else null,
                 speechSettings = saved.getBoolean("speech_settings"),
                 terminal = saved.getBoolean("terminal"),
+                petSettings = saved.getBoolean("pet_settings"),
             )
         }
     }

@@ -93,6 +93,36 @@ class CacheUsageDiagnosticsTest {
     }
 
     @Test
+    fun customCompactionKeepsMeasuredTokensButDisablesCrossModelCostPayback() {
+        val before = AgentMessageUi("before", "A", usage = TokenUsageUi(inputTokens = 40_000, cachedTokens = 35_000))
+        val compact = SystemNoticeMessageUi(
+            id = "compact", code = SystemNoticeCode.ContextCompaction, archiveId = "fold-1", tokensBefore = 40_000,
+            usage = TokenUsageUi(
+                inputTokens = 40_000, cachedTokens = 39_000, outputTokens = 500,
+                compactionProviderId = "provider-b", compactionModel = "model-b", compactionUsesCustomModel = true,
+            ),
+        )
+        val after = AgentMessageUi("after", "A", usage = TokenUsageUi(inputTokens = 10_000, cachedTokens = 2_000))
+        val report = CacheUsageDiagnostics.analyze(listOf(before, compact, after))
+        val custom = checkNotNull(report.lastCompactionPayback)
+        assertEquals(40_000, custom.compactionInputTokens)
+        assertEquals(39_000, custom.compactionCachedTokens)
+        assertEquals(500, custom.compactionOutputTokens)
+        assertFalse(custom.costComparable)
+        assertEquals(null, custom.paybackTurns)
+        assertFalse(custom.paidBack)
+        val follow = CacheUsageDiagnostics.analyze(listOf(before, compact.copy(
+            usage = compact.usage!!.copy(compactionUsesCustomModel = false),
+        ), after))
+        assertTrue(follow.lastCompactionPayback!!.costComparable)
+        assertNotNull(follow.lastCompactionPayback.paybackTurns)
+        assertEquals(report.attribution, follow.attribution)
+        val missingUsage = CacheUsageDiagnostics.analyze(listOf(before, compact.copy(usage = null), after))
+        assertFalse(missingUsage.lastCompactionPayback!!.costComparable)
+        assertEquals(null, missingUsage.lastCompactionPayback.paybackTurns)
+    }
+
+    @Test
     fun paybackMarksNotPaidBackWhenTooFewTurnsFollowExpensiveCompaction() {
         val messages = listOf(
             AgentMessageUi(

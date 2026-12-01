@@ -1,0 +1,58 @@
+[
+  {
+    "name": "tabler:headphones",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/headphones.svg",
+    "svg": "svg/headphones.svg",
+    "svg_sha256": "3ad34acfba12316c3fd9e7930b344522e135d18089d86d798ad55198920b3f22",
+    "drawable": "app/src/main/res/drawable/ic_tabler_headphones.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:waveform",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/waveform.svg",
+    "svg": "svg/waveform.svg",
+    "svg_sha256": "09df55e76cd8ff8d6e2af5568e7218f971e73ddc7bfd3ba13f926b1b36bed3f7",
+    "drawable": "app/src/main/res/drawable/ic_tabler_waveform.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:focus-centered",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/focus-centered.svg",
+    "svg": "svg/focus-centered.svg",
+    "svg_sha256": "239da0403966b1af65d2650cae3b1c3ee450ca309b479cb9235a9a94f387c2a1",
+    "drawable": "app/src/main/res/drawable/ic_tabler_focus_centered.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:cat",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/cat.svg",
+    "svg": "svg/cat.svg",
+    "svg_sha256": "eb88199a30bda2290cc017798c5865533d429166df437bc15a968e605735576d",
+    "drawable": "app/src/main/res/drawable/ic_tabler_cat.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:paw-off",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/paw-off.svg",
+    "svg": "svg/paw-off.svg",
+    "svg_sha256": "4a96427eb06fd75f2c9ffeef9b0674ceb112d1fe4ad37e286bd3fccc6bc870bb",
+    "drawable": "app/src/main/res/drawable/ic_tabler_paw_off.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:moon-stars",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/moon-stars.svg",
+    "svg": "svg/moon-stars.svg",
+    "svg_sha256": "2a1463e55bdd9f99f9f1b868b16573786f3b8ebbc9d88c27817d210223a5f9f0",
+    "drawable": "app/src/main/res/drawable/ic_tabler_moon_stars.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  },
+  {
+    "name": "tabler:settings",
+    "source": "https://raw.githubusercontent.com/tabler/tabler-icons/main/icons/outline/settings.svg",
+    "svg": "svg/settings.svg",
+    "svg_sha256": "ef9cf42d822c00b4fad5bc5eeceddd4e1ec3774bb7ddd09891d0fba274bc3e95",
+    "drawable": "app/src/main/res/drawable/ic_tabler_settings.xml",
+    "adaptations": "24dp Android VectorDrawable; 1.8 viewport stroke; cat/paw #38BDF8, other icons #F1F5F9; rendered at 20dp."
+  }
+]

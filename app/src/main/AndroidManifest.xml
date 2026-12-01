@@ -153,6 +153,15 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <service
+            android:name=".pet.PetOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled interactive desktop pet showing local assistant task status" />
+        </service>
+
+        <service
             android:name=".agent.runtime.AgentRuntimeService"
             android:exported="false" />
 

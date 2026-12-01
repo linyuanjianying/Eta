@@ -143,6 +143,8 @@ fun AgentAppRoot(
     onScheduledTaskOpened: () -> Unit = {},
     sharedContent: IncomingShareRequest? = null,
     onSharedContentAccepted: () -> Unit = {},
+    openPetSettings: Boolean = false,
+    onPetSettingsOpened: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
     onTerminalOpened: () -> Unit = {},
@@ -153,6 +155,12 @@ fun AgentAppRoot(
     val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
+    LaunchedEffect(openPetSettings) {
+        if (openPetSettings) {
+            if (backStack.lastOrNull() != AppRoute.PetSettings) backStack.add(AppRoute.PetSettings)
+            onPetSettingsOpened()
+        }
+    }
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
@@ -742,6 +750,9 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.SpeechOss>(swipeDismiss = activeSwipeDismiss) {
                         SpeechOssScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.PetSettings>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.pet.PetSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.AppearanceSettings>(swipeDismiss = activeSwipeDismiss) {
                         AppearanceSettingsScreen(onBack = ::popRoute)

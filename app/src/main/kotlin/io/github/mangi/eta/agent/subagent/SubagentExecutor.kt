@@ -2,6 +2,10 @@ package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
+import io.github.mangi.eta.agent.model.AgentCompactionExecutor
+import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import kotlinx.coroutines.runBlocking
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -165,6 +169,11 @@ internal class SubagentExecutor(
         return try {
             val response = AgentModelClient.complete(
                 config = subagentConfig,
+                compactionExecutor = {
+                    runBlocking { RuntimeConfigRepository.contextCompactionRuntimeConfig() }?.let { config ->
+                        AgentCompactionExecutor(config, ProviderClientFactory.getClient(config))
+                    }
+                },
                 prompt = prompt,
                 toolExecutor = childToolExecutor,
                 history = priorHistory,

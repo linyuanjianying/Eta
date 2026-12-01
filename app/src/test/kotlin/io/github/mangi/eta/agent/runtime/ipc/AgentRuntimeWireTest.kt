@@ -165,6 +165,54 @@ class AgentRuntimeWireTest {
     }
 
     @Test
+    fun compactionExecutionIdentitySurvivesWireAndDurableEventCodecWithoutChatFallback() {
+        for (custom in listOf(false, true)) {
+            val usage = AgentTokenUsage(
+                inputTokens = 98_000, outputTokens = 1_200, cachedTokens = 94_000,
+                requestKind = AgentTokenUsage.REQUEST_KIND_COMPACTION,
+                compactionProviderId = "provider-b", compactionProviderName = "Provider B",
+                compactionModel = "model-b", compactionModelDisplayName = "Summary B",
+                compactionUsesCustomModel = custom,
+            )
+            val events = listOf(
+                AgentEvent.ContextCompaction("identity", "completed", usage = usage, archiveId = "fold-1"),
+                AgentEvent.UsageReceived(1, usage),
+            )
+            for (event in events) {
+                val bundle = AgentRuntimeWire.eventToBundle(event)
+                val parcel = Parcel.obtain()
+                try {
+                    parcel.writeBundle(bundle)
+                    parcel.setDataPosition(0)
+                    assertEquals(event, AgentRuntimeWire.eventFromBundle(parcel.readBundle()!!))
+                } finally {
+                    parcel.recycle()
+                }
+                assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+                val prefix = if (event is AgentEvent.ContextCompaction) "compaction_usage_" else "usage_"
+                listOf("provider_id", "provider_name", "model", "model_display_name", "uses_custom_model").forEach {
+                    bundle.remove("${prefix}compaction_$it")
+                }
+                val legacyUsage = when (val legacy = AgentRuntimeWire.eventFromBundle(bundle)) {
+                    is AgentEvent.ContextCompaction -> legacy.usage!!
+                    is AgentEvent.UsageReceived -> legacy.usage
+                    else -> error("Missing usage event")
+                }
+                assertEquals(usage.copy(
+                    compactionProviderId = null, compactionProviderName = null, compactionModel = null,
+                    compactionModelDisplayName = null, compactionUsesCustomModel = null,
+                ), legacyUsage)
+            }
+        }
+        val identityOnly = AgentTokenUsage(compactionModel = "model-b", compactionUsesCustomModel = true)
+        assertTrue(identityOnly.isEmpty)
+        val event = AgentEvent.ContextCompaction("unknown-usage", "completed", usage = identityOnly)
+        val decoded = AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(event)) as AgentEvent.ContextCompaction
+        assertNull(decoded.usage)
+        assertNull((AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)) as AgentEvent.ContextCompaction).usage)
+    }
+
+    @Test
     fun screenshotsKeepExactBytesAndFormatAcrossDescriptorAndInlineTransport() {
         val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888).apply {
             eraseColor(android.graphics.Color.argb(128, 96, 128, 192))

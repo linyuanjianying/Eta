@@ -119,6 +119,11 @@ data class TokenUsageUi(
     val ttftSteps: Int? = null,
     val decodeMs: Long? = null,
     val decodeTokens: Int? = null,
+    val compactionProviderId: String? = null,
+    val compactionProviderName: String? = null,
+    val compactionModel: String? = null,
+    val compactionModelDisplayName: String? = null,
+    val compactionUsesCustomModel: Boolean? = null,
 ) {
     val isEmpty: Boolean
         get() = contextTokens == null &&
@@ -134,6 +139,19 @@ data class TokenUsageUi(
             ttftSteps == null &&
             decodeMs == null &&
             decodeTokens == null
+
+    /** Historical records without attribution remain unknown; never fall back to the CHAT model. */
+    val compactionExecutionLabel: String?
+        get() {
+            val provider = compactionProviderName?.takeIf(String::isNotBlank)
+                ?: compactionProviderId?.takeIf(String::isNotBlank)
+            val modelId = compactionModel?.takeIf(String::isNotBlank)
+            val displayName = compactionModelDisplayName?.takeIf(String::isNotBlank)
+            val model = if (displayName != null && modelId != null && displayName != modelId) {
+                "$displayName ($modelId)"
+            } else displayName ?: modelId
+            return listOfNotNull(provider, model).joinToString(" / ").takeIf(String::isNotBlank)
+        }
 
     val hasPerformanceStats: Boolean
         get() = (llmMs != null && llmMs > 0L) ||

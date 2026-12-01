@@ -96,6 +96,11 @@ class MainActivity : ComponentActivity() {
                             launchRequests = launchRequests.copy(sharedContent = null)
                             intent?.action = null
                         },
+                        openPetSettings = launchRequests.petSettings,
+                        onPetSettingsOpened = {
+                            launchRequests = launchRequests.copy(petSettings = false)
+                            intent?.action = null
+                        },
                         openSpeechSettings = launchRequests.speechSettings,
                         openTerminal = launchRequests.terminal,
                         onTerminalOpened = {

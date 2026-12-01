@@ -52,13 +52,14 @@ fun ScaffoldPage(
     compactTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
+    val isVisualActive = LocalGlassBackdropVisualActive.current
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
-    if (demandPageBackdrop != null) {
-        LaunchedEffect(demandPageBackdrop.isActive) {
+    if (isVisualActive && demandPageBackdrop != null) {
+        LaunchedEffect(demandPageBackdrop, demandPageBackdrop.isActive) {
             if (!demandPageBackdrop.isActive) return@LaunchedEffect
             while (demandPageBackdrop.isActive) {
                 delay(250L)
@@ -78,7 +79,8 @@ fun ScaffoldPage(
                 scrollState.overscrollOffset < -1f
         }
     }
-    val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
+    val captureActive = isVisualActive &&
+        (isTopBarGlassActive || demandPageBackdrop?.isActive == true)
     if (demandPageBackdrop != null) {
         SideEffect {
             demandPageBackdrop.setDelegateAttached(captureActive)
@@ -154,13 +156,14 @@ fun PageScaffold(
         sidePadding: Dp,
     ) -> Unit,
 ) {
+    val isVisualActive = LocalGlassBackdropVisualActive.current
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
-    if (demandPageBackdrop != null) {
-        LaunchedEffect(demandPageBackdrop.isActive) {
+    if (isVisualActive && demandPageBackdrop != null) {
+        LaunchedEffect(demandPageBackdrop, demandPageBackdrop.isActive) {
             if (!demandPageBackdrop.isActive) return@LaunchedEffect
             while (demandPageBackdrop.isActive) {
                 delay(250L)
@@ -176,7 +179,8 @@ fun PageScaffold(
                 scrollState.overscrollOffset < -1f
         }
     }
-    val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
+    val captureActive = isVisualActive &&
+        (isTopBarGlassActive || demandPageBackdrop?.isActive == true)
     if (demandPageBackdrop != null) {
         SideEffect {
             demandPageBackdrop.setDelegateAttached(captureActive)

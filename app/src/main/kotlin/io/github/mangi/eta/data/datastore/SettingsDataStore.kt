@@ -15,6 +15,7 @@ import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
+import io.github.mangi.eta.data.model.ContextCompactionSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.ImageGenSettings
 import io.github.mangi.eta.data.model.SpeechSettings
@@ -34,6 +35,9 @@ internal object SettingsDataStore {
     private val IMAGE_GEN_SETTINGS = stringPreferencesKey("image_gen_settings_v1")
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
+    // A new, independent execution-model setting. Never read/migrate withdrawn compaction keys
+    // or the request-count trigger target from Prefs.
+    private val CONTEXT_COMPACTION_EXECUTION = stringPreferencesKey("context_compaction_execution_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
     private val speechJson = Json {
         ignoreUnknownKeys = true
@@ -134,6 +138,28 @@ internal object SettingsDataStore {
     suspend fun setConversationTitleSettings(settings: ConversationTitleSettings) {
         ensureInitialized()
         dataStore.edit { it[CONVERSATION_TITLE_SETTINGS] = speechJson.encodeToString(settings) }
+    }
+
+    /**
+     * An absent key defaults to "follow the running main model". Read/decoding failures are
+     * deliberately surfaced: treating an unreadable custom selection as absent would silently
+     * execute summaries on a different model. Invalid/dangling pairs are preserved for validation.
+     */
+    fun contextCompactionSettingsFlow(): Flow<ContextCompactionSettings> {
+        ensureInitialized()
+        return dataStore.data.map { prefs ->
+            prefs[CONTEXT_COMPACTION_EXECUTION]?.let { raw ->
+                speechJson.decodeFromString<ContextCompactionSettings>(raw)
+            } ?: ContextCompactionSettings()
+        }
+    }
+
+    suspend fun contextCompactionSettings(): ContextCompactionSettings = contextCompactionSettingsFlow().first()
+
+    suspend fun setContextCompactionSettings(settings: ContextCompactionSettings) {
+        ensureInitialized()
+        // Do not repair provider/model selection or modify any compaction trigger settings here.
+        dataStore.edit { it[CONTEXT_COMPACTION_EXECUTION] = speechJson.encodeToString(settings) }
     }
 
     fun assistantOverlaySettingsFlow(): Flow<AssistantOverlaySettings> {

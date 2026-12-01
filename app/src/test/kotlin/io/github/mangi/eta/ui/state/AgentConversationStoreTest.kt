@@ -197,6 +197,64 @@ class AgentConversationStoreTest {
     }
 
     @Test
+    fun compactionExecutionIdentitySurvivesRoomReopenAndLegacyAttributionStaysUnknown() = runBlocking {
+        val measured = TokenUsageUi(
+            inputTokens = 95, outputTokens = 12, cachedTokens = 80,
+            requestKind = io.github.mangi.eta.agent.runtime.AgentTokenUsage.REQUEST_KIND_COMPACTION,
+            compactionProviderId = "provider-b", compactionProviderName = "Provider B",
+            compactionModel = "model-b", compactionModelDisplayName = "Summary B",
+        )
+        val notices = listOf(true, false).map { custom ->
+            SystemNoticeMessageUi(
+                id = "compaction-$custom", code = SystemNoticeCode.ContextCompaction,
+                usage = measured.copy(compactionUsesCustomModel = custom), archiveId = "fold-$custom", tokensBefore = 92,
+            )
+        }
+        val legacy = SystemNoticeMessageUi(
+            id = "legacy", code = SystemNoticeCode.ContextCompaction,
+            usage = TokenUsageUi(inputTokens = 60, requestKind = measured.requestKind),
+        )
+        val unknown = legacy.copy(id = "no-usage", usage = null)
+        val chat = AgentMessageUi("chat", "A answer", usage = TokenUsageUi(inputTokens = 100))
+        val state = AgentChatHomeUiState(
+            messages = listOf(chat) + notices + legacy + unknown, input = "", isStreaming = false,
+            thinkingEnabled = false, modelId = "main-model-a",
+        )
+        AgentConversationStore.save(context, "identity", mapOf("identity" to state), mapOf("identity" to "A chat"), mapOf("identity" to 1L))
+        val rows = EtaDatabase.get(context).conversationDao().messages()
+        for (notice in notices) {
+            val raw = org.json.JSONObject(rows.single { it.id == notice.id }.compactionModelJson!!)
+            assertEquals(setOf("provider_id", "provider_name", "model", "model_display_name", "uses_custom_model"), raw.keys().asSequence().toSet())
+            assertEquals("model-b", raw.getString("model"))
+            assertEquals(notice.usage!!.compactionUsesCustomModel, raw.getBoolean("uses_custom_model"))
+        }
+        assertEquals(null, rows.single { it.id == chat.id }.compactionModelJson)
+        assertEquals(null, rows.single { it.id == legacy.id }.compactionModelJson)
+        EtaDatabase.closeForTests()
+        val restored = AgentConversationStore.load(context).conversationsById.getValue("identity")
+        assertEquals(state.messages, restored.messages)
+        assertEquals("main-model-a", restored.modelId)
+        assertEquals(null, (restored.messages.last() as SystemNoticeMessageUi).usage)
+        assertEquals(null, (restored.messages[3] as SystemNoticeMessageUi).usage!!.compactionExecutionLabel)
+    }
+
+    @Test
+    fun malformedCompactionIdentityDoesNotLoseMeasuredUsageOrCreateIdentityOnlyUsage() = runBlocking {
+        val dao = EtaDatabase.get(context).conversationDao()
+        dao.insertConversations(listOf(ConversationEntity("identity", "A chat", false, createdAt = 1L, updatedAt = 1L, modelId = "main-model-a")))
+        dao.insertState(ConversationStateEntity(selectedConversationId = "identity"))
+        dao.insertMessages(listOf(
+            ConversationMessageEntity("malformed", "identity", 0, "system_notice", "context_compaction", inputTokens = 90, compactionModelJson = "not-json"),
+            ConversationMessageEntity("identity-only", "identity", 1, "system_notice", "context_compaction", compactionModelJson = """{"model":"model-b","uses_custom_model":true}"""),
+        ))
+        val messages = AgentConversationStore.load(context).conversationsById.getValue("identity").messages.filterIsInstance<SystemNoticeMessageUi>()
+        assertEquals(90, messages.first().usage!!.inputTokens)
+        assertEquals(null, messages.first().usage!!.compactionModel)
+        assertEquals(null, messages.first().usage!!.compactionUsesCustomModel)
+        assertEquals(null, messages.last().usage)
+    }
+
+    @Test
     fun saveAndLoadPreservesSemanticSystemNoticesWithoutTranslatedContent() {
         val notice = SystemNoticeMessageUi(
             id = "assistant-run-1-1",

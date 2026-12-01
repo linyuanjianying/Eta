@@ -911,6 +911,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         @Volatile
         private var activeService: EtaAssistantOverlayService? = null
 
+        // Main-thread only: avoid placing the desktop pet over the focused assistant/IME window.
+        fun hasPetBlockingWindow(): Boolean = activeService?.let {
+            it.windowView != null || it.detachingWindowView != null
+        } == true
+
         fun hasFreshVisibleEntry(nowUptimeMs: Long = SystemClock.uptimeMillis()): Boolean =
             activeService?.isFreshVisibleEntry(nowUptimeMs) == true
 

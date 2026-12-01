@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
+import org.json.JSONObject
 
 internal object AgentConversationStore {
     private val json = Json {
@@ -494,6 +495,9 @@ internal object AgentConversationStore {
                 cachedTokens = usage?.cachedTokens,
                 cacheWriteTokens = usage?.cacheWriteTokens,
                 compactionArchiveId = archiveId.takeIf { it.isNotBlank() },
+                compactionModelJson = if (code == SystemNoticeCode.ContextCompaction) {
+                    usage?.takeUnless { it.isEmpty }?.compactionModelJson()
+                } else null,
                 stepCount = usage?.stepCount,
                 llmMs = usage?.llmMs,
                 toolMs = usage?.toolMs,
@@ -537,6 +541,28 @@ internal object AgentConversationStore {
 
             else -> null
         }
+
+    // Deliberately serialize only attribution, not ModelConfig or provider authentication data.
+    private fun TokenUsageUi.compactionModelJson(): String? = JSONObject().apply {
+        compactionProviderId?.let { put("provider_id", it) }
+        compactionProviderName?.let { put("provider_name", it) }
+        compactionModel?.let { put("model", it) }
+        compactionModelDisplayName?.let { put("model_display_name", it) }
+        compactionUsesCustomModel?.let { put("uses_custom_model", it) }
+    }.takeIf { it.length() > 0 }?.toString()
+
+    private fun TokenUsageUi.withCompactionModel(raw: String?): TokenUsageUi {
+        val identity = raw?.takeIf(String::isNotBlank)?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } ?: return this
+        return copy(
+            compactionProviderId = identity.opt("provider_id") as? String,
+            compactionProviderName = identity.opt("provider_name") as? String,
+            compactionModel = identity.opt("model") as? String,
+            compactionModelDisplayName = identity.opt("model_display_name") as? String,
+            compactionUsesCustomModel = identity.opt("uses_custom_model") as? Boolean,
+        )
+    }
 
     private fun ConversationMessageEntity.toMessageOrNull(): AgentChatMessageUi? =
         when (type) {
@@ -586,7 +612,10 @@ internal object AgentConversationStore {
                     ttftSteps = ttftSteps,
                     decodeMs = decodeMs,
                     decodeTokens = decodeTokens,
-                ).takeUnless { it.isEmpty }
+                ).let { usage ->
+                    if (code == SystemNoticeCode.ContextCompaction) usage.withCompactionModel(compactionModelJson)
+                    else usage
+                }.takeUnless { it.isEmpty }
                 val storedBefore = if (code == SystemNoticeCode.ContextCompaction && noticeUsage != null) {
                     contextTokens
                 } else null
