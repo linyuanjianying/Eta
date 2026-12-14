@@ -3,6 +3,9 @@ package io.github.mangi.eta.agent.model
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
+import java.util.concurrent.CancellationException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 
@@ -23,6 +26,7 @@ internal class AgentContextSession(
     private val messageProjector: ((List<AgentMessage>) -> List<AgentMessage>)? = null,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
+    private val compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
 ) {
     private val contextWindow = config.knownContextWindow
     private var inputTokens: Int? = null
@@ -123,6 +127,7 @@ internal class AgentContextSession(
                 messageProjector = messageProjector,
                 enableCacheReuse = enableCacheReuse,
                 subagentsDigestProvider = subagentsDigestProvider,
+                compactionExecutor = compactionExecutor,
             ).compactWithOutcome(
                 messages,
                 systemCount,
@@ -153,7 +158,7 @@ internal class AgentContextSession(
                 ),
             )
         } catch (failure: Exception) {
-            runController.throwIfCancelled()
+            rethrowCancellation(failure)
             onEvent(
                 AgentEvent.ContextCompaction(
                     operation,
@@ -162,10 +167,24 @@ internal class AgentContextSession(
                     reasonCode = (failure as? AgentModelFailure)?.code ?: "CONTEXT_SUMMARY_FAILED",
                 ),
             )
-            if (!final) throw failure
+            if (!force && !tokenTriggered) {
+                lastFailedRequestCount = requestCount
+                if (!final) return
+            } else if (!final) throw failure
             // 已完成的回答仍成功交付；完整快照随终态 outbox 保存，不依赖先前检查点写入成功。
             committedSnapshot = createSnapshot(messages)
         }
+    }
+
+    private fun rethrowCancellation(failure: Exception) {
+        runController.throwIfCancelled()
+        if (failure is InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw failure
+        }
+        if (failure is AgentRunCancelledException || failure is CancellationException ||
+            Thread.currentThread().isInterrupted
+        ) throw failure
     }
 
     private fun durableHistory(source: List<AgentMessage>): List<AgentModelClient.ConversationMessage> {

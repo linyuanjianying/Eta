@@ -151,7 +151,7 @@ class AgentCompactionProviderTest {
                     geminiEndpointMode = if (selectedProvider === VertexGenerateContentProvider) GeminiEndpointMode.VERTEX_AI
                         else GeminiEndpointMode.AI_STUDIO,
                     vertexProject = "fixture-project", reasoningEffort = ReasoningEffort.DEFAULT,
-                    hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
+                    hostedWebSearchEnabled = true,
                     extraBodyJson = if (selectedProvider === VertexGenerateContentProvider) {
                         """{"tools":[{"type":"web_search"}],"contents":"BAD_INPUT"}"""
                     } else {
@@ -160,21 +160,19 @@ class AgentCompactionProviderTest {
                     customBody = listOf(CustomBody("messages", JsonPrimitive("BAD_MESSAGES"))),
                 )
                 val mainConfig = selectedConfig.copy(model = "main-chat-model", systemPrompt = "PRIVATE_MAIN_PREFIX")
-                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "PRIVATE_MAIN_PREFIX"))
-                    .put(AgentConversationCodec.userMessage("历史任务", listOf(
+                val messages = listOf(AgentMessage.system("PRIVATE_MAIN_PREFIX"),
+                    AgentMessage.user("历史任务", listOf(
                         AgentModelClient.ModelImage("data:image/png;base64,PRIVATE_IMAGE", "image/png", 10),
-                    )))
-                    .put(JSONObject().put("role", "assistant").put("content", "真实历史结果 ".repeat(500)))
-                    .put(AgentConversationCodec.userTextMessage("当前请求"))
+                    )), AgentMessage.assistant("真实历史结果 ".repeat(500)), AgentMessage.userText("当前请求"))
                 val failure = assertThrows(AgentModelFailure::class.java) {
                     AgentContextCompactor(
                         mainConfig, OpenAiChatCompletionsProvider, AgentRunController(),
-                        mainTools = AgentToolCatalog.build(terminalTools = false, browserTools = false),
+                        mainTools = AgentToolDefinition.fromJsonArray(AgentToolCatalog.build(terminalTools = false, browserTools = false)),
                         mainSessionId = "main-session", enableCacheReuse = true,
                         compactionExecutor = {
                             AgentCompactionExecutor(selectedConfig, ProviderClientFactory.getClient(selectedConfig))
                         },
-                    ).compactWithOutcome(messages, 1, emptySet())
+                    ).compactWithOutcome(messages, 1)
                 }
                 assertEquals("HTTP_400", failure.code)
                 assertEquals("A custom executor must not retry the cached-prefix path", 1, captured.size)

@@ -637,7 +637,6 @@ private fun SettingsPageContent(
                 ArrowPreference(
                     title = stringResource(R.string.settings_context_compaction_model),
                     summary = contextCompactionModelSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Compress) },
                     enabled = contextCompactionState !is ContextCompactionSettingsLoadState.Loading &&
                         !contextCompactionEditor.saving,
                     onClick = openContextCompactionModelSettings,
@@ -664,7 +663,6 @@ private fun SettingsPageContent(
                             stringResource(R.string.settings_request_compaction_off) + " · " + missingSummary
                         }
                     },
-                    startAction = { SettingsIcon(Icons.Rounded.Repeat, enabled = agentPrefs != null) },
                     enabled = agentPrefs != null && !requestCompactionSaving,
                     onClick = openRequestCompactionSettings,
                 )
@@ -768,8 +766,8 @@ private fun SettingsPageContent(
                 ArrowPreference(
                     title = stringResource(R.string.pet_title),
                     summary = stringResource(R.string.pet_settings_summary),
-                    startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
                     onClick = { onNavigate(AppRoute.PetSettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.PetSettings),
                 )
                 ArrowPreference(
                     title = stringResource(R.string.speech_settings_title),
@@ -1051,6 +1049,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.ModelProviders
 
     AppRoute.ConversationTitleSettings -> AppRoute.ConversationTitleSettings
+    AppRoute.PetSettings -> AppRoute.PetSettings
     AppRoute.Memory -> AppRoute.Memory
     AppRoute.Skills -> AppRoute.Skills
 

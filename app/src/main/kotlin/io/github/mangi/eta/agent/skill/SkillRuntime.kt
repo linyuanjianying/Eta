@@ -11,6 +11,8 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.io.IOException
 
 private const val BUILTIN_SKILL_MANIFEST_ASSET = "builtin_skills/manifest.json"
 internal const val BUILTIN_SKILL_SOURCE = "builtin"
@@ -160,6 +162,25 @@ private class BuiltinSkillAssetStore(
             .map { it.key }
         retiredIds.forEach { retiredId ->
             val targetDir = File(skillsRoot, retiredId)
+            // Legacy packages were registered under the folder name even when the actual ID
+            // was different. Keep active installations and never retire a Magpie delivery.
+            if (targetDir.parentFile != skillsRoot || retiredId in setOf(".", "..")) return@forEach
+            if (targetDir.isDirectory && !Files.isSymbolicLink(targetDir.toPath())) {
+                val entry = registry.getValue(retiredId)
+                val file = File(targetDir, "SKILL.md")
+                if (!targetDir.canRead() || !targetDir.canExecute()) return@forEach
+                val parsed = if (isSafeBuiltinSkillInstallation(targetDir)) {
+                    try { SkillParser.parseSkillFile(file) } catch (_: IOException) { return@forEach }
+                } else null
+                val actual = SkillParser.sanitizeSkillId(retiredId, parsed?.frontmatter?.get("name"))
+                if (File(targetDir, ".magpie-library").isFile || actual != retiredId ||
+                    (entry.enabled && entry.installState == INSTALL_STATE_INSTALLED && parsed != null)) {
+                    registry.remove(retiredId)
+                    if (actual !in builtinIds) registry.putIfAbsent(actual, entry.copy(source = USER_SOURCE, enabled = actual != retiredId || entry.enabled))
+                    changed = true
+                    return@forEach
+                }
+            }
             if (Files.exists(targetDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                 deleteSkillPathWithoutFollowingLinks(skillsRoot, targetDir)
             }
@@ -274,9 +295,37 @@ class SkillIndexService(
         }
     }
 
+    @Volatile
+    internal var unreadableDirectories: List<String> = emptyList()
+        private set
+    private var externalSnapshot: List<String>? = null
+
+    private fun snapshot(): List<String> = skillsRoot.listFiles().orEmpty().asSequence()
+        .filter { !MagpieSkillCopies.staging(it.name) && !Files.isSymbolicLink(it.toPath()) && it.isDirectory }
+        .map { dir ->
+            val file = File(dir, "SKILL.md")
+            val attr = try {
+                Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: IOException) { null }
+            "${dir.name}/${attr?.fileKey()}/${attr?.lastModifiedTime()}/${attr?.size()}/${file.canRead()}"
+        }.sorted().toList()
+
+    // One check at each run boundary. The agent's tool allowlist stays fixed within a run.
+    internal fun listForRun(): List<SkillIndexEntry> =
+        listEntries(false, true).filter { it.installed && it.enabled }
+
     fun listSkillsForManagement(forceRefresh: Boolean = false): List<SkillIndexEntry> =
+        listEntries(forceRefresh, forceRefresh)
+
+    private fun listEntries(forceRefresh: Boolean, checkExternal: Boolean): List<SkillIndexEntry> =
         withMutationLock {
             synchronized(indexLock) {
+                if (checkExternal || !builtinsSeeded) {
+                    unreadableDirectories = MagpieSkillCopies.reconcile(context, skillsRoot)
+                    val observed = snapshot()
+                    if (observed != externalSnapshot) invalidateIndexLocked()
+                    externalSnapshot = observed
+                }
                 if (forceRefresh) builtinsSeeded = false
                 seedBuiltinSkillsLocked()
                 if (forceRefresh) cachedManagementEntries = null
@@ -512,7 +561,7 @@ class SkillIndexService(
         val canonicalRoot = skillsRoot.canonicalFile.toPath()
         return skillsRoot.walkTopDown()
             .onEnter { dir ->
-                dir.name != ".git" &&
+                dir.name != ".git" && !MagpieSkillCopies.staging(dir.name) &&
                     !Files.isSymbolicLink(dir.toPath()) &&
                     runCatching { dir.canonicalFile.toPath().startsWith(canonicalRoot) }.getOrDefault(false)
             }
@@ -520,7 +569,12 @@ class SkillIndexService(
                 it.isFile && it.name == "SKILL.md" && !Files.isSymbolicLink(it.toPath())
             }
             .mapNotNull { skillFile ->
-                buildInstalledEntry(skillFile.parentFile ?: return@mapNotNull null, registry, builtinAssets)
+                try {
+                    buildInstalledEntry(skillFile.parentFile ?: return@mapNotNull null, registry, builtinAssets)
+                } catch (_: IOException) {
+                    // A delivery can be renamed between enumeration and open.
+                    null
+                }
             }
             .distinctBy { it.rootPath }
             .toList()
@@ -663,7 +717,7 @@ object SkillCompatibilityChecker {
         return when {
             raw.contains("apple-") || raw.contains("homekit") || raw.contains("healthkit") ->
                 SkillCompatibilityResult(available = false, reason = "不支持 Apple 专属运行时")
-            raw.contains("ios") && !raw.contains("android") ->
+            Regex("\\bios\\b").containsMatchIn(raw) && !raw.contains("android") ->
                 SkillCompatibilityResult(available = false, reason = "该 Skill 标注为 iOS 专属")
             else -> SkillCompatibilityResult(available = true)
         }

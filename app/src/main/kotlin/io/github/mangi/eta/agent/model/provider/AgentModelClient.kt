@@ -287,6 +287,7 @@ internal object AgentModelClient {
             maxRounds = maxRounds,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
             subagentsDigestProvider = subagentsDigestProvider,
+            compactionExecutor = compactionExecutor,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
         val result = try {
@@ -310,6 +311,8 @@ internal object AgentModelClient {
             sources = result.sources,
         )
     }
+
+    fun validateConfig(config: ModelConfig) = config.validate()
 
     private fun ModelConfig.validate() {
         require(baseUrl.isNotBlank()) {

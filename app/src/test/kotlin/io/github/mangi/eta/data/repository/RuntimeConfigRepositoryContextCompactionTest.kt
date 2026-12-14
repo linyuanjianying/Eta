@@ -152,7 +152,7 @@ class RuntimeConfigRepositoryContextCompactionTest {
             apiKey = "fixture", model = "mandatory-reasoning", systemPrompt = "stable prompt",
             terminalTools = true, browserTools = true, deviceDirectTools = true,
             deviceSensitiveReadTools = true, deviceSensitiveActionTools = true, subagentTools = true,
-            hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
+            hostedWebSearchEnabled = true,
             autoCompactionEnabled = true, requestCompactionEnabled = true, requestCompactionInterval = 17,
             thinkingEnabled = true, reasoningEffort = ReasoningEffort.DEFAULT,
             reasoningCapabilities = ModelReasoningCapabilities(
@@ -169,7 +169,7 @@ class RuntimeConfigRepositoryContextCompactionTest {
         assertEquals(base, summary.copy(
             terminalTools = true, browserTools = true, deviceDirectTools = true,
             deviceSensitiveReadTools = true, deviceSensitiveActionTools = true, subagentTools = true,
-            hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
+            hostedWebSearchEnabled = true,
             autoCompactionEnabled = true, requestCompactionEnabled = true,
         ))
     }
@@ -215,7 +215,6 @@ class RuntimeConfigRepositoryContextCompactionTest {
                 deviceSensitiveReadTools = base.deviceSensitiveReadTools,
                 deviceSensitiveActionTools = base.deviceSensitiveActionTools,
                 subagentTools = base.subagentTools, hostedWebSearchEnabled = base.hostedWebSearchEnabled,
-                supportsSearchSuggestions = base.supportsSearchSuggestions,
                 autoCompactionEnabled = base.autoCompactionEnabled,
                 requestCompactionEnabled = base.requestCompactionEnabled,
             ))
@@ -249,7 +248,6 @@ class RuntimeConfigRepositoryContextCompactionTest {
         assertFalse(config.deviceSensitiveActionTools)
         assertFalse(config.subagentTools)
         assertFalse(config.hostedWebSearchEnabled)
-        assertFalse(config.supportsSearchSuggestions)
         assertFalse(config.autoCompactionEnabled)
         assertFalse(config.requestCompactionEnabled)
     }

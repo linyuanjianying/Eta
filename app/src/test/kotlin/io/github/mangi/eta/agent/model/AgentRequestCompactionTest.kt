@@ -5,21 +5,17 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentModelRetry
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
-import io.github.mangi.eta.agent.model.provider.AnthropicEphemeralState
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
-import io.github.mangi.eta.agent.model.provider.gemini.GeminiEphemeralState
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import java.io.IOException
 import java.util.concurrent.CancellationException
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -61,7 +57,7 @@ class AgentRequestCompactionTest {
         })
         session.compact()
         assertEquals(0, summaries)
-        messages.put(assistant("第 95 个请求"))
+        messages.add(assistant("第 95 个请求"))
         originalAtCommit = messages.toString()
         session.compact()
         assertEquals(1, summaries)
@@ -116,7 +112,7 @@ class AgentRequestCompactionTest {
             })
             session.compact()
             assertEquals(0, summaries)
-            messages.put(assistant("第 95 个请求"))
+            messages.add(assistant("第 95 个请求"))
             session.compact()
             assertEquals(1, summaries)
         }
@@ -125,18 +121,18 @@ class AgentRequestCompactionTest {
     @Test
     fun onlyAssistantResponsesAfterLatestSummaryCountAndSystemPrefixIsExcluded() {
         val messages = messages(5)
-        messages.put(summary("旧摘要"))
-        messages.put(assistant("摘要后的第一次响应"))
-        messages.put(summary("最新摘要"))
-        messages.put(AgentConversationCodec.userTextMessage("新用户消息"))
-        messages.put(assistant("一次响应可包含多个工具", "a", "b"))
-        messages.put(toolResult("a"))
-        messages.put(toolResult("b"))
-        messages.put(AgentConversationCodec.userTextMessage("插话不计数"))
-        messages.put(AgentConversationCodec.userTextMessage("截图观察").put("_eta_observation", true))
+        messages.add(summary("旧摘要"))
+        messages.add(assistant("摘要后的第一次响应"))
+        messages.add(summary("最新摘要"))
+        messages.add(AgentMessage.userText("新用户消息"))
+        messages.add(assistant("一次响应可包含多个工具", "a", "b"))
+        messages.add(toolResult("a"))
+        messages.add(toolResult("b"))
+        messages.add(AgentMessage.userText("插话不计数"))
+        messages.add(AgentMessage.userText("截图观察", origin = AgentUserTurnOrigin.OBSERVATION))
         assertEquals(1, count(messages))
-        assertEquals(0, AgentRequestCompactionPolicy.completedRequests(JSONArray().put(assistant("前缀")), 1))
-        assertEquals(0, AgentRequestCompactionPolicy.completedRequests(JSONArray(), 0))
+        assertEquals(0, AgentRequestCompactionPolicy.completedRequests(listOf(assistant("前缀")), 1))
+        assertEquals(0, AgentRequestCompactionPolicy.completedRequests(mutableListOf<AgentMessage>(), 0))
     }
 
     @Test
@@ -150,7 +146,7 @@ class AgentRequestCompactionTest {
         )
         val restored = AgentConversationCodec.decodeTranscript(AgentConversationCodec.encodeTranscriptForStorage(history))
         val messages = messages(restored)
-        assertEquals("greeting-fixture-conversation", messages.getJSONObject(1).getString("_eta_message_id"))
+        assertEquals("greeting-fixture-conversation", messages[1].messageId)
         assertEquals(3, count(messages))
         assertEquals(history, AgentConversationCodec.transcript(messages, 1).dropLast(1))
     }
@@ -173,7 +169,7 @@ class AgentRequestCompactionTest {
                     ProviderRequestPurpose.CHAT -> {
                         assertEquals("开场白不能提前触发摘要", listOf(ProviderRequestPurpose.CHAT), purposes)
                         assertEquals(previousRequests, count(request.messages))
-                        assertEquals("greeting-fixture-conversation", request.messages.getJSONObject(1).getString("_eta_message_id"))
+                        assertEquals("greeting-fixture-conversation", request.messages[1].messageId)
                         chats++
                         response("本轮真实回答。".repeat(100))
                     }
@@ -203,7 +199,7 @@ class AgentRequestCompactionTest {
         var summaries = 0
         for (turn in 1..4) {
             val messages = messages(history, "问题 $turn")
-            val transcript = JSONArray()
+            val transcript = mutableListOf<AgentMessage>()
             val loop = loop(messages, config, provider { request, _ ->
                 if (request.purpose == ProviderRequestPurpose.COMPACTION) {
                     summaries++
@@ -233,12 +229,12 @@ class AgentRequestCompactionTest {
         val loop = loop(messages, config.copy(requestCompactionInterval = 3), provider { request, _ ->
             purposes += request.purpose
             when (purposes.size) {
-                1 -> ProviderResponse(assistant("查询", "a", "b").put("finish_reason", "tool_calls"))
+                1 -> ProviderResponse(assistant("查询", "a", "b"))
                 2 -> {
                     assertEquals(listOf("a", "b"), executed)
                     assertEquals(listOf("assistant", "tool", "tool"),
-                        (request.messages.length() - 3 until request.messages.length()).map {
-                            request.messages.getJSONObject(it).optString("role")
+                        (request.messages.size - 3 until request.messages.size).map {
+                            AgentConversationCodec.toConversationMessage(request.messages[it]).role
                         })
                     response("完成查询")
                 }
@@ -263,7 +259,7 @@ class AgentRequestCompactionTest {
         val loop = loop(messages, config.copy(requestCompactionInterval = 2), provider(toolResultImages = false) { request, _ ->
             purposes += request.purpose
             when (purposes.size) {
-                1 -> ProviderResponse(assistant("查询", "a", "b").put("finish_reason", "tool_calls"))
+                1 -> ProviderResponse(assistant("查询", "a", "b"))
                 2 -> {
                     assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
                     assertFalse(request.messages.toString().contains("PRIVATE_OBSERVATION"))
@@ -293,14 +289,14 @@ class AgentRequestCompactionTest {
     fun failedNetworkAttemptsDoNotCountAsSuccessfulChatResponses() {
         val messages = messages(93)
         var attempts = 0
-        val transcript = JSONArray()
+        val transcript = mutableListOf<AgentMessage>()
         loop(messages, config, provider { request, _ ->
             assertEquals(ProviderRequestPurpose.CHAT, request.purpose)
             if (++attempts == 1) throw AgentModelFailure.incompleteStream("fixture")
             response("完成")
         }, transcript = transcript).run()
         assertEquals(2, attempts)
-        assertEquals(1, transcript.length())
+        assertEquals(1, transcript.size)
         assertEquals(94, count(messages))
     }
 
@@ -331,14 +327,14 @@ class AgentRequestCompactionTest {
         assertEquals(95, count(messages))
         assertEquals(1, summaries)
         assertNull(session.snapshot())
-        messages.put(AgentConversationCodec.userTextMessage("插话"))
+        messages.add(AgentMessage.userText("插话"))
         session.userAppended()
         session.compact()
         session.compact(final = true)
         assertEquals(1, summaries)
         assertEquals(95, count(messages))
         assertEquals(AgentConversationCodec.transcript(messages, 1), session.snapshot()!!.messages)
-        messages.put(assistant("新的成功 CHAT"))
+        messages.add(assistant("新的成功 CHAT"))
         session.compact()
         assertEquals(2, summaries)
         assertEquals(96, count(messages))
@@ -356,14 +352,14 @@ class AgentRequestCompactionTest {
         session.compact()
         session.compact()
         assertEquals(1, summaries)
-        messages.put(assistant("新的成功响应"))
+        messages.add(assistant("新的成功响应"))
         session.compact()
         assertEquals(2, summaries)
         assertEquals(0, count(messages))
-        messages.put(assistant("新周期第一次响应".repeat(100)))
+        messages.add(assistant("新周期第一次响应".repeat(100)))
         session.compact()
         assertEquals(2, summaries)
-        messages.put(assistant("新周期第二次响应".repeat(100)))
+        messages.add(assistant("新周期第二次响应".repeat(100)))
         session.compact()
         assertEquals(3, summaries)
         assertEquals(0, count(messages))
@@ -448,9 +444,9 @@ class AgentRequestCompactionTest {
                     controller.cancel()
                     response("不得提交")
                 }, controller = controller, onSnapshot = { fail("取消不得提交") })
-                assertThrows(if (directException) CancellationException::class.java else AgentRunCancelledException::class.java) {
-                    session.compact(final = final)
-                }
+                val failure = assertThrows(RuntimeException::class.java) { session.compact(final = final) }
+                if (directException) assertTrue(failure is CancellationException)
+                else assertTrue(failure is AgentRunCancelledException)
                 assertTrue("原始上下文必须保留", original == messages.toString())
                 assertEquals(95, count(messages))
                 assertNull(session.snapshot())
@@ -521,13 +517,10 @@ class AgentRequestCompactionTest {
         for (gemini in listOf(false, true)) {
             val messages = messages(95)
             val call = assistant("", "signed")
-            if (gemini) GeminiEphemeralState.attachSteps(call, JSONArray().put(
-                JSONObject().put("type", "function_call").put("id", "signed"),
-            )) else AnthropicEphemeralState.attachContentBlocks(call, JSONArray()
-                .put(JSONObject().put("type", "thinking").put("thinking", "").put("signature", "SIGNATURE"))
-                .put(JSONObject().put("type", "tool_use").put("id", "signed")
-                    .put("name", "get_current_context").put("input", JSONObject())))
-            messages.put(call).put(toolResult("signed"))
+            val state = if (gemini) ProviderReplayState.GeminiInteractions(listOf("{}"), true)
+                else ProviderReplayState.AnthropicSignedTurn()
+            messages.add(call.copy(replayState = state))
+            messages.add(toolResult("signed"))
             val original = messages.toString()
             var summaries = 0
             val session = session(messages, provider = provider { _, _ ->
@@ -540,7 +533,7 @@ class AgentRequestCompactionTest {
             assertTrue("原始上下文必须保留", original == messages.toString())
             val failure = assertThrows(AgentModelFailure::class.java) { session.compact(force = true) }
             assertEquals(if (gemini) "GEMINI_THINKING_CONTEXT_LOCKED" else "ANTHROPIC_THINKING_CONTEXT_LOCKED", failure.code)
-            messages.put(assistant("签名工具链已完成"))
+            messages.add(assistant("签名工具链已完成"))
             session.compact()
             assertEquals(1, summaries)
             assertEquals(0, count(messages))
@@ -548,66 +541,60 @@ class AgentRequestCompactionTest {
     }
 
     private fun session(
-        messages: JSONArray,
+        messages: MutableList<AgentMessage>,
         config: AgentModelClient.ModelConfig = this.config,
         provider: AgentProviderClient,
         controller: AgentRunController = AgentRunController(),
         events: MutableList<AgentEvent> = mutableListOf(),
         onSnapshot: (AgentContextSnapshot) -> Unit = {},
-    ) = AgentContextSession(config, messages, 1, "operation", provider, controller, { emptySet() }, events::add, onSnapshot)
+    ) = AgentContextSession(config, messages, 1, "operation", provider, controller, events::add, onSnapshot)
 
     private fun loop(
-        messages: JSONArray,
+        messages: MutableList<AgentMessage>,
         config: AgentModelClient.ModelConfig,
         provider: AgentProviderClient,
-        transcript: JSONArray = JSONArray(),
+        transcript: MutableList<AgentMessage> = mutableListOf<AgentMessage>(),
         operationId: String = "operation",
         purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
         onSnapshot: (AgentContextSnapshot) -> Unit = {},
         toolExecutor: AgentModelClient.ToolExecutor = AgentModelClient.ToolExecutor { error("不应执行工具") },
     ) = AgentLoop(
-        config, messages, JSONArray().put(JSONObject().put("type", "function").put("function",
-            JSONObject().put("name", "get_current_context").put("parameters", JSONObject().put("type", "object")))),
+        config, messages, listOf(AgentToolDefinition("get_current_context")),
         provider, toolExecutor, AgentRunController(), AgentTraceFormatter(), {},
         modelRetry = AgentModelRetry { _, _ -> }, transcript = transcript, systemCount = 1,
         operationId = operationId, onContextSnapshot = onSnapshot, purpose = purpose,
     )
 
-    private fun count(messages: JSONArray): Int = AgentRequestCompactionPolicy.completedRequests(messages, 1)
+    private fun count(messages: List<AgentMessage>): Int = AgentRequestCompactionPolicy.completedRequests(messages, 1)
 
-    private fun messages(requests: Int): JSONArray = messages((1..requests).map {
+    private fun messages(requests: Int): MutableList<AgentMessage> = messages((1..requests).map {
         AgentModelClient.ConversationMessage("assistant", "已确认事实 $it ".repeat(40))
     })
 
     private fun messages(
         history: List<AgentModelClient.ConversationMessage> = emptyList(),
         prompt: String = "当前请求",
-    ) = JSONArray().put(JSONObject().put("role", "system").put("content", "规则")).also { messages ->
-        history.forEach { messages.put(AgentConversationCodec.toJsonObject(it)) }
-        messages.put(AgentConversationCodec.userTextMessage(prompt))
+    ) = mutableListOf<AgentMessage>(AgentMessage.system("规则")).apply {
+        history.mapNotNullTo(this, AgentConversationCodec::toAgentMessage)
+        add(AgentMessage.userText(prompt))
     }
 
-    private fun assistant(content: String, vararg ids: String): JSONObject =
-        JSONObject().put("role", "assistant").put("content", content).also { message ->
-            if (ids.isNotEmpty()) message.put("tool_calls", JSONArray().also { calls ->
-                ids.forEach { id -> calls.put(JSONObject().put("id", id).put("type", "function").put("function",
-                    JSONObject().put("name", "get_current_context").put("arguments", "{}"))) }
-            })
-        }
+    private fun assistant(content: String, vararg ids: String) = AgentMessage.assistant(
+        content, toolCalls = ids.map { AgentModelClient.ToolCall(it, "get_current_context", "{}") },
+    )
 
-    private fun toolResult(id: String): JSONObject =
-        JSONObject().put("role", "tool").put("tool_call_id", id).put("content", "真实结果 $id")
+    private fun toolResult(id: String) = AgentMessage.ToolResult(id, "真实结果 $id")
 
-    private fun summary(content: String): JSONObject = assistant(content).put("_eta_context_summary", true)
+    private fun summary(content: String) = AgentMessage.assistant(content, summaryMeta = AgentCompactionSummaryMeta())
 
-    private fun response(content: String): ProviderResponse = ProviderResponse(assistant(content).put("finish_reason", "stop"))
+    private fun response(content: String) = ProviderResponse(assistant(content))
 
     private fun provider(
         toolResultImages: Boolean = true,
         block: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): AgentProviderClient = object : AgentProviderClient {
         override val id = "fixture"
-        override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, toolResultImages, false, false)
+        override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = toolResultImages)
         override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse =
             block(request, onEvent)
     }

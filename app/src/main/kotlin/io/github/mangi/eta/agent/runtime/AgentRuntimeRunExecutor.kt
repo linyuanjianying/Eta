@@ -5,6 +5,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
+import io.github.mangi.eta.agent.model.AgentCompactionExecutor
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -120,6 +121,11 @@ internal class AgentRuntimeRunExecutor(
                     EtaAssistantOverlayService.dismissForForegroundOperation(appContext)
                 },
             )
+            if (request.config.terminalTools || request.config.deviceDirectTools) {
+                // 启动探测由 App 拥有；模型首轮等待其结果，并在历史曾授权但临时未就绪时自动复检。
+                runController.throwIfCancelled()
+                io.github.mangi.eta.agent.device.RootAccess.awaitOrRetryIfPreviouslyGranted(appContext)
+            }
             val skillIndexService = SkillRuntime.createIndexService(appContext)
             val skillLoader = SkillRuntime.createLoader(appContext)
             val skillResourceReader = SkillRuntime.createResourceReader(appContext)
@@ -129,7 +135,7 @@ internal class AgentRuntimeRunExecutor(
                 baseClient = AgentHttpClient.client,
             )
             val skillContext = SkillContext(
-                installedSkills = skillIndexService.listInstalledSkills()
+                installedSkills = skillIndexService.listForRun()
                     .filter { SkillCompatibilityChecker.evaluate(it).available },
             )
             val memoryEnabled = runBlocking { AgentMemoryRepository.isEnabled() }
@@ -188,11 +194,6 @@ internal class AgentRuntimeRunExecutor(
                 }
             } else {
                 AgentMemoryContext.DISABLED
-            }
-            if (request.config.terminalTools || request.config.deviceDirectTools) {
-                // 启动探测由 App 拥有；模型首轮等待其结果，并在历史曾授权但临时未就绪时自动复检。
-                runController.throwIfCancelled()
-                io.github.mangi.eta.agent.device.RootAccess.awaitOrRetryIfPreviouslyGranted(appContext)
             }
             val pendingSkillConflict = PendingSkillConflictCapabilityParser.parse(request.history)
             val mcpSnapshot = if (scheduledRunContext?.capabilities?.mcpTools == false) {

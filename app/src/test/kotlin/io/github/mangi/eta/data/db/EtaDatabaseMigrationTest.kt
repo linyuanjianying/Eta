@@ -22,55 +22,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
     @Test
-    fun migration6To32PreservesDataAndMovesCompleteConversationContext() {
+    fun migration6To37PreservesDataAndMovesCompleteConversationContext() {
         val context = RuntimeEnvironment.getApplication() as Context
         val databaseName = "migration-${UUID.randomUUID()}.db"
-        createVersion6Database(context, databaseName)
-
-        val migration16To17WithMcpData = Migration(16, 17) { database ->
-            EtaDatabase.MIGRATION_16_17.migrate(database)
-            database.execSQL(
-                "INSERT INTO mcp_servers (id, name, url, enabled, protocol_mode, " +
-                    "authorization_type, tools_json, enabled_tool_names_json, created_at, " +
-                    "sort_order, last_refreshed_at, last_protocol_version) VALUES " +
-                    "('mcp-1', 'MCP', 'http://127.0.0.1:8787/mcp', 1, 'auto', 'none', " +
-                    "'[]', '[]', 1, 0, 2, '2026-07-28')"
-            )
-        }
+        createFixture(context, databaseName)
 
         val database = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
-            .addMigrations(
-                EtaDatabase.MIGRATION_6_7,
-                EtaDatabase.MIGRATION_7_8,
-                EtaDatabase.MIGRATION_8_9,
-                EtaDatabase.MIGRATION_9_10,
-                EtaDatabase.MIGRATION_10_11,
-                EtaDatabase.MIGRATION_11_12,
-                EtaDatabase.MIGRATION_12_13,
-                EtaDatabase.MIGRATION_13_14,
-                EtaDatabase.MIGRATION_14_15,
-                EtaDatabase.MIGRATION_15_16,
-                migration16To17WithMcpData,
-                EtaDatabase.MIGRATION_17_18,
-                EtaDatabase.MIGRATION_18_19,
-                EtaDatabase.MIGRATION_19_20,
-                EtaDatabase.MIGRATION_20_21,
-                EtaDatabase.MIGRATION_21_22,
-                EtaDatabase.MIGRATION_22_23,
-                EtaDatabase.MIGRATION_23_24,
-                EtaDatabase.MIGRATION_24_25,
-                EtaDatabase.MIGRATION_25_26,
-                EtaDatabase.MIGRATION_26_27,
-                EtaDatabase.MIGRATION_27_28,
-                EtaDatabase.MIGRATION_28_29,
-                EtaDatabase.MIGRATION_29_30,
-                EtaDatabase.MIGRATION_30_31,
-                EtaDatabase.MIGRATION_31_32,
-                EtaDatabase.MIGRATION_32_33,
-                EtaDatabase.MIGRATION_33_34,
-                EtaDatabase.MIGRATION_34_35,
-                EtaDatabase.MIGRATION_35_36,
-            )
+            .addMigrations(*migrations())
             .build()
         try {
             val result = runBlocking(Dispatchers.IO) {
@@ -164,6 +122,8 @@ class EtaDatabaseMigrationTest {
             assertEquals("fixture-existing-api-key", provider.apiKey)
             assertEquals(false, migratedMessage.isEdited)
             assertEquals(null, migratedMessage.compactionModelJson)
+            assertEquals("[]", migratedMessage.sourcesJson)
+            assertEquals(listOf(false, false), provider.models.map { it.responsesTurnLimitEnabled })
             assertEquals(emptyList<RuntimeInFlightRunWithEvents>(), inFlightRuns)
             assertEquals(listOf("mcp-1"), mcpServers.map { it.id })
             assertEquals(null, mcpServers.single().toolsExpireAt)
@@ -270,14 +230,120 @@ class EtaDatabaseMigrationTest {
         }
     }
 
-    private fun createVersion6Database(
+    @Test
+    fun local31And32KeepCompactionIdentityAndModelOptIn() {
+        for (version in listOf(31, 32)) verifyBranchUpgrade(version, local = true)
+    }
+
+    @Test
+    fun upstream31Through36KeepSourcesAndProjectLinks() {
+        for (version in 31..36) verifyBranchUpgrade(version, local = false)
+    }
+
+    private fun verifyBranchUpgrade(version: Int, local: Boolean) {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val name = "branch-$version-${UUID.randomUUID()}.db"
+        val identity = """{"modelId":"fixture"}"""
+        val sources = """[{"title":"fixture"}]"""
+        val database = Room.databaseBuilder(context, EtaDatabase::class.java, name)
+            .addMigrations(*migrations())
+            .build()
+        try {
+            createFixture(context, name, version) { db ->
+                val through = if (local) 30 else version
+                migrations().filter { it.endVersion <= through }.forEach { it.migrate(db) }
+                if (local) {
+                    db.execSQL("ALTER TABLE conversation_messages ADD COLUMN compaction_model_json TEXT")
+                    db.execSQL("UPDATE conversation_messages SET compaction_model_json = ?", arrayOf(identity))
+                    if (version == 32) {
+                        db.execSQL(
+                            "ALTER TABLE provider_models ADD COLUMN responses_turn_limit_enabled INTEGER NOT NULL DEFAULT 0"
+                        )
+                        db.execSQL("UPDATE provider_models SET responses_turn_limit_enabled = 1 WHERE id = 'manual-id'")
+                    }
+                } else {
+                    db.execSQL("UPDATE conversation_messages SET sources_json = ?", arrayOf(sources))
+                    if (version >= 32) {
+                        db.execSQL("INSERT INTO projects (id, name, instructions, created_at, updated_at) VALUES ('p', 'P', '', 1, 1)")
+                        db.execSQL("UPDATE conversations SET project_id = 'p' WHERE id = 'conv-1'")
+                    }
+                }
+            }
+            runBlocking(Dispatchers.IO) {
+                val dao = database.conversationDao()
+                val message = dao.messages().single()
+                assertEquals("旧消息", message.content)
+                assertEquals(if (local) identity else null, message.compactionModelJson)
+                assertEquals(if (local) "[]" else sources, message.sourcesJson)
+                val projectId = if (!local && version >= 32) "p" else null
+                assertEquals(projectId, dao.conversationProjectId("conv-1"))
+                assertEquals(projectId, database.projectDao().projectById("p")?.id)
+                val models = database.providerDao().providerById("provider-1")!!.toDomain().models
+                assertEquals(listOf(false, local && version == 32), models.map { it.responsesTurnLimitEnabled })
+            }
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun migrations(): Array<Migration> {
+        val migration16To17WithMcpData = Migration(16, 17) { database ->
+            EtaDatabase.MIGRATION_16_17.migrate(database)
+            database.execSQL(
+                "INSERT INTO mcp_servers (id, name, url, enabled, protocol_mode, " +
+                    "authorization_type, tools_json, enabled_tool_names_json, created_at, " +
+                    "sort_order, last_refreshed_at, last_protocol_version) VALUES " +
+                    "('mcp-1', 'MCP', 'http://127.0.0.1:8787/mcp', 1, 'auto', 'none', " +
+                    "'[]', '[]', 1, 0, 2, '2026-07-28')"
+            )
+        }
+
+        return arrayOf(
+            EtaDatabase.MIGRATION_6_7,
+            EtaDatabase.MIGRATION_7_8,
+            EtaDatabase.MIGRATION_8_9,
+            EtaDatabase.MIGRATION_9_10,
+            EtaDatabase.MIGRATION_10_11,
+            EtaDatabase.MIGRATION_11_12,
+            EtaDatabase.MIGRATION_12_13,
+            EtaDatabase.MIGRATION_13_14,
+            EtaDatabase.MIGRATION_14_15,
+            EtaDatabase.MIGRATION_15_16,
+            migration16To17WithMcpData,
+            EtaDatabase.MIGRATION_17_18,
+            EtaDatabase.MIGRATION_18_19,
+            EtaDatabase.MIGRATION_19_20,
+            EtaDatabase.MIGRATION_20_21,
+            EtaDatabase.MIGRATION_21_22,
+            EtaDatabase.MIGRATION_22_23,
+            EtaDatabase.MIGRATION_23_24,
+            EtaDatabase.MIGRATION_24_25,
+            EtaDatabase.MIGRATION_25_26,
+            EtaDatabase.MIGRATION_26_27,
+            EtaDatabase.MIGRATION_27_28,
+            EtaDatabase.MIGRATION_28_29,
+            EtaDatabase.MIGRATION_29_30,
+            EtaDatabase.MIGRATION_30_31,
+            EtaDatabase.MIGRATION_31_32,
+            EtaDatabase.MIGRATION_32_33,
+            EtaDatabase.MIGRATION_33_34,
+            EtaDatabase.MIGRATION_34_35,
+            EtaDatabase.MIGRATION_35_36,
+            EtaDatabase.MIGRATION_36_37,
+        )
+    }
+
+    private fun createFixture(
         context: Context,
         databaseName: String,
+        version: Int = 6,
+        prepare: (SupportSQLiteDatabase) -> Unit = {},
     ) {
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(databaseName)
             .callback(
-                object : SupportSQLiteOpenHelper.Callback(6) {
+                object : SupportSQLiteOpenHelper.Callback(version) {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         VERSION_6_SCHEMA.forEach(db::execSQL)
                         db.execSQL(
@@ -347,6 +413,7 @@ class EtaDatabaseMigrationTest {
                                 "VALUES ('archive-1', 'run-1', 'handoff-1', 'test', '{}', 0, 1, " +
                                 "'保留的归档', NULL, '', 1)"
                         )
+                        prepare(db)
                     }
 
                     override fun onUpgrade(

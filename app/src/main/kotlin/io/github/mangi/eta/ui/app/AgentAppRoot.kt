@@ -247,6 +247,18 @@ fun AgentAppRoot(
             }
         }
     }
+    LaunchedEffect(openPetSettings) {
+        if (openPetSettings) {
+            if (isSettingsDualPane && backStack.lastOrNull() == AppRoute.Settings) {
+                suppressDetailTransition = false
+                detailNavigator.push(AppRoute.PetSettings)
+            } else if (backStack.lastOrNull() != AppRoute.PetSettings) {
+                suppressNavTransition = false
+                backStack.add(AppRoute.PetSettings)
+            }
+            onPetSettingsOpened()
+        }
+    }
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (isSettingsDualPane && backStack.lastOrNull() == AppRoute.Settings) {
@@ -932,6 +944,9 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.SpeechOss>(swipeDismiss, showTopBarBackButton) {
             SpeechOssScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.PetSettings>(swipeDismiss, showTopBarBackButton) {
+            io.github.mangi.eta.pet.PetSettingsScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.AppearanceSettings>(swipeDismiss, showTopBarBackButton) {
             AppearanceSettingsScreen(onBack = onPop)
@@ -1877,6 +1892,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.SpeechRecognition,
     AppRoute.SpeechSynthesis,
     AppRoute.SpeechOss,
+    AppRoute.PetSettings,
     AppRoute.DataBackup,
     AppRoute.Memory,
     AppRoute.LinuxEnvironment,

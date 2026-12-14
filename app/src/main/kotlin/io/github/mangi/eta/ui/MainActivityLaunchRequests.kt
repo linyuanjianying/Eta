@@ -33,6 +33,7 @@ internal data class MainActivityLaunchRequests(
     val scheduledTaskId: String? = null,
     val sharedContent: IncomingShareRequest? = null,
     val speechSettings: Boolean = false,
+    val petSettings: Boolean = false,
     val terminal: Boolean = false,
     val mcpServerHost: Boolean = false,
 ) {
@@ -84,6 +85,7 @@ internal data class MainActivityLaunchRequests(
                 putString("pet_capture_token", share.petCaptureToken)
             }
             putBoolean("speech_settings", speechSettings)
+            putBoolean("pet_settings", petSettings)
             putBoolean("terminal", terminal)
             putBoolean("mcp_server_host", mcpServerHost)
         })
@@ -121,6 +123,7 @@ internal data class MainActivityLaunchRequests(
                     )
                 } else null,
                 speechSettings = saved.getBoolean("speech_settings"),
+                petSettings = saved.getBoolean("pet_settings"),
                 terminal = saved.getBoolean("terminal"),
                 mcpServerHost = saved.getBoolean("mcp_server_host"),
             )

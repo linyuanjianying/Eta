@@ -9,8 +9,6 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -30,7 +28,7 @@ class AgentCompactionUsageAttributionTest {
             val expected = if (custom) summary else main
             val provider = object : AgentProviderClient {
                 override val id = "fixture-protocol-not-provider-identity"
-                override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, false)
+                override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS)
                 override fun complete(
                     request: ProviderRequest,
                     runController: AgentRunController,
@@ -39,16 +37,15 @@ class AgentCompactionUsageAttributionTest {
                     assertEquals(expected.providerId, request.config.providerId)
                     assertEquals(expected.model, request.config.model)
                     if (reportsUsage) onEvent(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 900, outputTokens = 20)))
-                    return ProviderResponse(JSONObject().put("role", "assistant").put("content", "保留事实摘要").put("finish_reason", "stop"))
+                    return ProviderResponse(AgentMessage.assistant("保留事实摘要"))
                 }
             }
-            val history = JSONArray().put(JSONObject().put("role", "system").put("content", "固定约束"))
-                .put(AgentConversationCodec.userTextMessage("此前请求"))
-                .put(JSONObject().put("role", "assistant").put("content", "确认事实 ".repeat(500)))
+            val history = listOf(AgentMessage.system("固定约束"), AgentMessage.userText("此前请求"),
+                AgentMessage.assistant("确认事实 ".repeat(500)))
             val outcome = AgentContextCompactor(
                 main, provider, AgentRunController(),
                 compactionExecutor = { if (custom) AgentCompactionExecutor(summary, provider) else null },
-            ).compactWithOutcome(history, 1, emptySet())
+            ).compactWithOutcome(history, 1)
             if (reportsUsage) {
                 val usage = checkNotNull(outcome.usage)
                 assertEquals(expected.providerId, usage.compactionProviderId)

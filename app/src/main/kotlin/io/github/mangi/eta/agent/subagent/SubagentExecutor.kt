@@ -1,6 +1,9 @@
 package io.github.mangi.eta.agent.subagent
 
 import android.content.Context
+import io.github.mangi.eta.agent.model.AgentCompactionExecutor
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import kotlinx.coroutines.runBlocking
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
@@ -309,6 +312,11 @@ internal class SubagentExecutor(
 
             val response = AgentModelClient.complete(
                 config = resolvedConfig,
+                compactionExecutor = {
+                    runBlocking { RuntimeConfigRepository.contextCompactionRuntimeConfig() }?.let { config ->
+                        AgentCompactionExecutor(config, providerFactory(config))
+                    }
+                },
                 prompt = effectiveUserPrompt,
                 toolExecutor = guardedToolExecutor,
                 history = record.history,

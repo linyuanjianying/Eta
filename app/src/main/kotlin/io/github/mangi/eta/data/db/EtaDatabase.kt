@@ -30,7 +30,7 @@ import androidx.room.migration.Migration
         ProjectEntity::class,
         SubagentSessionEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -86,6 +86,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_33_34,
                         MIGRATION_34_35,
                         MIGRATION_35_36,
+                        MIGRATION_36_37,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -97,7 +98,6 @@ internal abstract class EtaDatabase : RoomDatabase() {
                             createSubagentCleanup(db)
                         }
                     })
-                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }
@@ -314,6 +314,37 @@ internal abstract class EtaDatabase : RoomDatabase() {
             )
             createTextChunkCleanup(database)
             createSubagentCleanup(database)
+        }
+
+        // 本地 v31/v32 与上游同号，分别添加了压缩模型和 Responses 开关。
+        // 先走完上游迁移，再按实际列补齐两条分支，保留已有值。Room 在整条迁移链结束后校验。
+        internal val MIGRATION_36_37 = Migration(36, 37) { database ->
+            if (!hasColumn(database, "conversation_messages", "sources_json")) {
+                MIGRATION_30_31.migrate(database)
+            }
+            if (!hasColumn(database, "conversations", "project_id")) {
+                MIGRATION_31_32.migrate(database)
+            }
+            if (!hasColumn(database, "conversation_messages", "compaction_model_json")) {
+                database.execSQL("ALTER TABLE conversation_messages ADD COLUMN compaction_model_json TEXT")
+            }
+            if (!hasColumn(database, "provider_models", "responses_turn_limit_enabled")) {
+                database.execSQL(
+                    "ALTER TABLE provider_models ADD COLUMN responses_turn_limit_enabled INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        private fun hasColumn(
+            database: androidx.sqlite.db.SupportSQLiteDatabase,
+            table: String,
+            column: String,
+        ): Boolean = database.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(name) == column) return@use true
+            }
+            false
         }
 
         private fun createSubagentCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

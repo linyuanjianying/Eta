@@ -42,9 +42,9 @@ internal class AgentSkillsStore(
     fun refreshSkills() {
         val startRevision = toggleRevision.get()
         scope.launch(Dispatchers.IO) {
+            val index = SkillRuntime.createIndexService(appContext)
             val entries = runCatching {
-                SkillRuntime.createIndexService(appContext)
-                    .listSkillsForManagement(forceRefresh = true)
+                index.listSkillsForManagement(forceRefresh = true)
             }.getOrElse {
                 withContext(Dispatchers.Main) {
                     skillsState = skillsState.copy(
@@ -79,7 +79,15 @@ internal class AgentSkillsStore(
                 if (toggleRevision.get() != startRevision) {
                     refreshSkills()
                 } else {
-                    skillsState = skillsState.copy(skills = items, isLoading = false)
+                    val unreadable = index.unreadableDirectories
+                    skillsState = skillsState.copy(
+                        skills = items, isLoading = false,
+                        notice = skillsState.notice ?: if (unreadable.isEmpty()) null else newSkillNotice(
+                            title = appContext.getString(R.string.state_unable_to_read_skills_599082),
+                            message = appContext.getString(R.string.skill_unreadable_copies, unreadable.size, unreadable.take(5).joinToString()),
+                            isError = true,
+                        ),
+                    )
                 }
             }
         }

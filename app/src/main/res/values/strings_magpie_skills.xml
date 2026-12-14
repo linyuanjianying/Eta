@@ -1,0 +1,3 @@
+<resources>
+    <string name="skill_unreadable_copies">Cannot read %1$d skill folders (%2$s). For Magpie copies, check root access and refresh Skills.</string>
+</resources>

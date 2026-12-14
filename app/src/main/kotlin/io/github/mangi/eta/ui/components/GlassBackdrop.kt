@@ -31,7 +31,7 @@ internal val LocalGlassBackdropVisualActive = staticCompositionLocalOf { true }
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
-    if (!isRuntimeShaderSupported()) return null
+    if (!LocalGlassBackdropVisualActive.current || !isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop(backgroundColor = containerColor)
 }
 

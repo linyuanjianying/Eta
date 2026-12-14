@@ -1244,6 +1244,38 @@ private fun ModelEditDialog(
                         )
                     }
                 }
+                if (effectiveModelProtocol == ApiProtocol.OPENAI_RESPONSES) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isSaving) {
+                                responsesTurnLimitEnabled = !responsesTurnLimitEnabled
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.provider_responses_turn_limit_title),
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = responsesTurnLimitEnabled,
+                            onCheckedChange = { responsesTurnLimitEnabled = it },
+                            enabled = !isSaving,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.provider_responses_turn_limit_summary),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    )
+                }
                 (modelIdError ?: baseUrlOverrideError ?: error)?.let { message ->
                     Text(
                         text = message,

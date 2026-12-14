@@ -87,15 +87,16 @@ class RuntimeConfigRepositoryRequestCompactionTest {
         assertTrue(Prefs.setRequestCompactionSettings(true, 1))
         for (modelId in listOf(null, secondary.models.single().id)) {
             SettingsDataStore.setSubagentSettings(SubagentSettings(modelId = modelId))
-            for (automatic in listOf(false, true)) {
+            for (automatic in listOf(false, true)) for (tools in listOf(false, true)) {
                 val primary = AgentModelClient.ModelConfig(
                     baseUrl = "https://example.invalid/v1", apiKey = "fixture", model = "primary", systemPrompt = "",
                     requestCompactionEnabled = true, requestCompactionInterval = 1,
                     autoCompactionEnabled = automatic,
+                    subagentTools = tools,
                 )
                 val subagent = RuntimeConfigRepository.subagentRuntimeConfig(primary)
                 assertFalse(subagent.requestCompactionEnabled)
-                assertFalse(subagent.subagentTools)
+                assertEquals(tools, subagent.subagentTools)
                 assertEquals(automatic, subagent.autoCompactionEnabled)
                 assertEquals(if (modelId == null) "primary" else "secondary", subagent.model)
             }

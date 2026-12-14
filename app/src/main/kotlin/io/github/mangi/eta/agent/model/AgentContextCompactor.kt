@@ -22,6 +22,7 @@ internal class AgentContextCompactor(
     private val messageProjector: ((List<AgentMessage>) -> List<AgentMessage>)? = null,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
+    private val compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
 ) {
     data class CompactionOutcome(
         val messages: List<AgentMessage>,
@@ -99,12 +100,11 @@ internal class AgentContextCompactor(
         customExecutor?.let { AgentModelClient.validateConfig(it.config) }
         val executionConfig = customExecutor?.config?.copy(
             hostedWebSearchEnabled = false,
-            supportsSearchSuggestions = false,
         ) ?: config
         val executionProvider = customExecutor?.provider ?: provider
 
         // 沿用当前会话前缀与工具目录发起摘要请求以复用缓存；不投影屏幕上下文与待消费截图。
-        val mainPrefixMessages = if (enableCacheReuse) {
+        val mainPrefixMessages = if (customExecutor == null && enableCacheReuse) {
             val rawPrefix = buildList {
                 for (index in 0 until systemCount) {
                     add(stripScreenContext(messages[index]))
@@ -130,7 +130,14 @@ internal class AgentContextCompactor(
             // An explicit executor must never share the CHAT session or its opaque provider state.
             mainSessionId = mainSessionId.takeIf { customExecutor == null },
             hasProtectedUser = protectedUser != null,
-        ).summarizeWithUsage(safe)
+        ).summarizeWithUsage(if (customExecutor == null) safe else safe.map { message ->
+            // An isolated executor can belong to a different supplier. Keep raw tool data local.
+            when (message.role) {
+                "tool" -> message.copy(content = "[工具结果已省略]")
+                "assistant" -> message.copy(toolCallsJson = "")
+                else -> message
+            }
+        })
 
         val previousSummaries = foldedSlice.mapNotNull { (it as? AgentMessage.Assistant)?.summaryMeta }
         val maxExistingArchiveSeq = previousSummaries.maxOfOrNull { meta ->
@@ -203,7 +210,13 @@ internal class AgentContextCompactor(
             archiveId = archiveId,
             coveredUserTurns = covered,
             summaryText = summaryResult.summary,
-            usage = summaryResult.usage,
+            usage = summaryResult.usage?.copy(
+                compactionProviderId = executionConfig.providerId,
+                compactionProviderName = executionConfig.providerName,
+                compactionModel = executionConfig.model,
+                compactionModelDisplayName = executionConfig.modelDisplayName,
+                compactionUsesCustomModel = customExecutor != null,
+            ),
             llmMs = summaryResult.llmMs,
             providerId = executionConfig.providerId,
             providerName = executionConfig.providerName,

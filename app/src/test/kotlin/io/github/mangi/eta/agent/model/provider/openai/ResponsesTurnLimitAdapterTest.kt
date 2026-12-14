@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.model.provider.openai
 
+import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.model.AgentToolDefinition
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
@@ -146,14 +148,14 @@ class ResponsesTurnLimitAdapterTest {
 
     @Test
     fun builderRequiresExactConfiguredModelAndChatPurpose() {
-        val messages = JSONArray().apply {
+        val messages = buildList<AgentMessage> {
             repeat(100) { turn ->
-                put(JSONObject().put("role", "user").put("content", "user-$turn"))
-                put(JSONObject().put("role", "assistant").put("content", "assistant-$turn"))
+                add(AgentMessage.userText("user-$turn"))
+                add(AgentMessage.assistant("assistant-$turn"))
             }
         }
         val base = modelConfig()
-        val tools = JSONArray("""[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]""")
+        val tools = listOf(AgentToolDefinition("lookup"))
         val plain = OpenAiResponsesProvider.buildRequestJson(base, messages, tools)
         val configured = base.copy(responsesTurnLimitModelIds = listOf("fixture"))
         val enabled = OpenAiResponsesProvider.buildRequestJson(configured, messages, tools)

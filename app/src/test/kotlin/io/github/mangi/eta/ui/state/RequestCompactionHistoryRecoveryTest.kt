@@ -27,8 +27,7 @@ import io.github.mangi.eta.ui.model.UserMessageUi
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
+import io.github.mangi.eta.agent.model.AgentMessage
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -75,14 +74,14 @@ class RequestCompactionHistoryRecoveryTest {
         val pending = appendPrompt(restored, runId)
         val execution = runChat(pending, runId, onRequest = { request ->
             when (request.purpose) {
-                ProviderRequestPurpose.CHAT -> assertEquals(94, successfulRequests(request.messages))
-                ProviderRequestPurpose.COMPACTION -> assertEquals(95, successfulRequests(request.messages))
+                ProviderRequestPurpose.CHAT -> assertEquals(94, completedRequests(request.messages))
+                ProviderRequestPurpose.COMPACTION -> assertEquals(95, completedRequests(request.messages))
                 else -> fail("Unexpected request purpose: ${request.purpose}")
             }
         })
 
         assertEquals(listOf(ProviderRequestPurpose.CHAT, ProviderRequestPurpose.COMPACTION), execution.purposes)
-        assertEquals(0, successfulRequests(execution.messages))
+        assertEquals(0, completedRequests(execution.messages))
         val snapshot = checkNotNull(execution.result.contextSnapshot)
         assertTrue(snapshot.messages.any { it.contextSummary })
         assertEquals(execution.result.transcript.size, checkNotNull(snapshot.consumedTranscriptMessages))
@@ -142,7 +141,7 @@ class RequestCompactionHistoryRecoveryTest {
         assertEquals(listOf(ProviderRequestPurpose.CHAT, ProviderRequestPurpose.COMPACTION), execution.purposes)
         val expected = pending.history + execution.result.transcript
         assertEquals(expected, AgentConversationCodec.transcript(execution.messages, 1))
-        assertEquals(95, successfulRequests(execution.messages))
+        assertEquals(95, completedRequests(execution.messages))
         assertEquals(expected, execution.result.contextSnapshot!!.messages)
         assertTrue(execution.events.filterIsInstance<AgentEvent.ContextCompaction>().any { it.phase == "failed" })
         assertFalse(execution.events.filterIsInstance<AgentEvent.ContextCompaction>().any { it.phase == "completed" })
@@ -241,7 +240,7 @@ class RequestCompactionHistoryRecoveryTest {
 
     private data class Execution(
         val result: AgentRuntimeWire.RunResult,
-        val messages: JSONArray,
+        val messages: List<AgentMessage>,
         val purposes: List<ProviderRequestPurpose>,
         val events: List<AgentEvent>,
     )
@@ -256,15 +255,15 @@ class RequestCompactionHistoryRecoveryTest {
             runId, pending.history.last().content, enabledConfig, emptyList(),
             history = pending.history.dropLast(1), handoff = handoff(runId),
         )))
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", defaults.systemPrompt))
-        pending.history.forEach { messages.put(AgentConversationCodec.toJsonObject(it)) }
-        val transcript = JSONArray()
+        val messages = mutableListOf<AgentMessage>(AgentMessage.system(defaults.systemPrompt))
+        pending.history.mapNotNullTo(messages, AgentConversationCodec::toAgentMessage)
+        val transcript = mutableListOf<AgentMessage>()
         val purposes = mutableListOf<ProviderRequestPurpose>()
         val events = mutableListOf<AgentEvent>()
         // Only the provider boundary is fake; loop, compactor, codec, reducer and Room stores are real.
         val provider = object : AgentProviderClient {
             override val id = "request-compaction-persistence-fixture"
-            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, false)
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = true)
             override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit): ProviderResponse {
                 purposes += request.purpose
                 onRequest(request)
@@ -273,11 +272,11 @@ class RequestCompactionHistoryRecoveryTest {
                     ProviderRequestPurpose.COMPACTION -> "前序任务已完成，继续保留原始约束。"
                     else -> error("Unexpected request purpose: ${request.purpose}")
                 }
-                return ProviderResponse(JSONObject().put("role", "assistant").put("content", content).put("finish_reason", "stop"))
+                return ProviderResponse(AgentMessage.assistant(content))
             }
         }
         val loop = AgentLoop(
-            config = enabledConfig, messages = messages, tools = JSONArray(), provider = provider,
+            config = enabledConfig, messages = messages, tools = emptyList(), provider = provider,
             toolExecutor = AgentModelClient.ToolExecutor { error("No tools expected") },
             runController = AgentRunController(), traceFormatter = AgentTraceFormatter(), onEvent = events::add,
             modelRetry = AgentModelRetry { _, _ -> }, sessionId = conversationId,
@@ -294,9 +293,7 @@ class RequestCompactionHistoryRecoveryTest {
     }
 
     private fun successfulRequests(history: List<AgentModelClient.ConversationMessage>): Int =
-        successfulRequests(JSONArray().put(JSONObject().put("role", "system")).also { messages ->
-            history.forEach { messages.put(AgentConversationCodec.toJsonObject(it)) }
-        })
+        completedRequests(listOf(AgentMessage.system(defaults.systemPrompt)) + history.mapNotNull(AgentConversationCodec::toAgentMessage))
 
-    private fun successfulRequests(messages: JSONArray): Int = AgentRequestCompactionPolicy.completedRequests(messages, 1)
+    private fun completedRequests(messages: List<AgentMessage>): Int = AgentRequestCompactionPolicy.completedRequests(messages, 1)
 }

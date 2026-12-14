@@ -152,12 +152,12 @@ class AgentRuntimeCompactionExecutorTest {
             val conversation = "compaction-subagent-test"
             try {
                 val executor = SubagentExecutor(
-                    conversationKey = conversation, parentController = AgentRunController(),
+                    sessionScopeKey = conversation, parentController = AgentRunController(),
                     configProvider = { chatConfig(baseUrl).copy(contextWindow = 1000, autoCompactionEnabled = true) },
                     capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                    baseToolExecutor = AgentModelClient.ToolExecutor { error("No tools expected") },
+                    scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("No tools expected") } },
                     skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
-                    mcpTools = JSONArray(), executionContext = null, onProgress = {},
+                    additionalToolsProvider = { JSONArray() }, executionContext = null, onProgress = {},
                 )
                 val result = executor.execute(1, AgentModelClient.ToolCall(
                     id = "compaction-child", name = "subagent",

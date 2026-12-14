@@ -34,7 +34,10 @@ internal object ResponsesRequestBuilder {
             supportsImages = config.supportsImageInput,
             toolResultImages = toolResultImages,
         )
-        val input = buildInput(normalized)
+        val builtInput = buildInput(normalized)
+        val input = if (purpose == ProviderRequestPurpose.CHAT && config.model in config.responsesTurnLimitModelIds) {
+            ResponsesTurnLimitAdapter.adapt(builtInput)
+        } else builtInput
         val responseTools = buildTools(tools, config.usesHostedWebSearch)
         val instructions = OpenAiRequestMessages.responsesInstructions(normalized)
             .ifBlank { config.systemPrompt }

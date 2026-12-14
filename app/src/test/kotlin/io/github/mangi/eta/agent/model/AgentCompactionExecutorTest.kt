@@ -4,7 +4,6 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
-import io.github.mangi.eta.agent.model.provider.AnthropicEphemeralState
 import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
@@ -12,8 +11,6 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
-import io.github.mangi.eta.agent.model.provider.gemini.GeminiEphemeralState
-import io.github.mangi.eta.agent.model.provider.openai.ResponsesEphemeralState
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -22,8 +19,6 @@ import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderTypes
 import java.io.IOException
 import java.util.concurrent.CancellationException
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -40,7 +35,7 @@ class AgentCompactionExecutorTest {
         baseUrl = "https://summary.invalid", apiKey = "SUMMARY_CREDENTIAL",
         model = "summary-model", modelDisplayName = "Summary Model", systemPrompt = "PRIVATE_SUMMARY_SETTING",
         openAiEndpointMode = OpenAiEndpointMode.RESPONSES,
-        hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
+        hostedWebSearchEnabled = true,
         // These settings belong to the summary executor, not the main run's trigger policy.
         contextWindow = 1, autoCompactionEnabled = true, requestCompactionEnabled = true,
         requestCompactionInterval = 1,
@@ -164,7 +159,7 @@ class AgentCompactionExecutorTest {
                 assertEquals("main-session", request.sessionId)
                 assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
                 assertTrue(request.messages.toString().contains("PRIVATE_MAIN_PREFIX"))
-                assertTrue(request.tools.length() > 0)
+                assertTrue(request.tools.size > 0)
                 response("此前工作已完成。")
             }
             val resolver: (() -> AgentCompactionExecutor?)? = if (hasResolver) ({ resolutions++; null }) else null
@@ -186,7 +181,7 @@ class AgentCompactionExecutorTest {
             assertEquals(chatConfig.providerId, request.config.providerId)
             assertEquals(chatConfig.model, request.config.model)
             assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
-            assertEquals(0, request.tools.length())
+            assertEquals(0, request.tools.size)
             assertNotEquals("main-session", request.sessionId)
             assertFalse(request.messages.toString().contains("PRIVATE_MAIN_PREFIX"))
             response("已完成此前任务。")
@@ -267,7 +262,7 @@ class AgentCompactionExecutorTest {
             val before = original.toString()
             assertThrows(Exception::class.java) {
                 AgentContextCompactor(chatConfig, main, AgentRunController(), compactionExecutor = resolver)
-                    .compactWithOutcome(original, 1, emptySet())
+                    .compactWithOutcome(original, 1)
             }
             assertEquals(1, resolutions)
             assertEquals(before, original.toString())
@@ -288,7 +283,7 @@ class AgentCompactionExecutorTest {
                     requestCompactionInterval = 2),
                 messages = original, systemCount = 1, operationId = "operation",
                 provider = provider { _, _ -> error("Must not fall back to CHAT") },
-                runController = AgentRunController(), sensitiveIds = { emptySet() },
+                runController = AgentRunController(),
                 onEvent = events::add, onContextSnapshot = { fail("Failed summary must not be committed") },
                 compactionExecutor = { resolutions++; throw failure },
             )
@@ -335,7 +330,7 @@ class AgentCompactionExecutorTest {
             }
             val session = AgentContextSession(
                 chatConfig, original, 1, "operation", provider { _, _ -> error("Must not use CHAT provider") },
-                AgentRunController(), { emptySet() }, events::add,
+                AgentRunController(), events::add,
                 { if (failureKind == "checkpoint") throw IOException("Checkpoint failed") else fail("Unexpected commit") },
                 mainSessionId = "main-session", enableCacheReuse = true,
                 compactionExecutor = { AgentCompactionExecutor(summaryConfig, selected) },
@@ -366,7 +361,7 @@ class AgentCompactionExecutorTest {
                 val session = AgentContextSession(
                     chatConfig.copy(requestCompactionEnabled = true, requestCompactionInterval = 2),
                     original, 1, "operation", provider { _, _ -> error("Must not fall back") },
-                    controller, { emptySet() }, {}, { fail("Cancellation must not commit") },
+                    controller, {}, { fail("Cancellation must not commit") },
                     compactionExecutor = {
                         if (failureKind == "resolver") throw CancellationException("Cancelled resolver")
                         AgentCompactionExecutor(summaryConfig, selected)
@@ -392,21 +387,17 @@ class AgentCompactionExecutorTest {
     @Test
     fun isolatedSummaryRedactsScreensSensitiveToolsAndAllProtocolOpaqueState() {
         val original = messages()
-        original.put(AgentConversationCodec.userMessage("用户历史图片", listOf(
+        original.add(AgentMessage.user("用户历史图片", listOf(
             AgentModelClient.ModelImage("data:image/png;base64,PRIVATE_IMAGE", "image/png", 10),
-        )).also { AssistantScreenContextProjection.attach(it, "PRIVATE_SCREEN_CONTEXT") })
-        val signed = toolResponse().assistantMessage.put("reasoning_content", "PRIVATE_THINKING")
-        signed.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function")
-            .put("arguments", "PRIVATE_ARGUMENTS")
-        ResponsesEphemeralState.attachOutputItems(signed, JSONArray().put(JSONObject().put("encrypted", "PRIVATE_RESPONSES")))
-        AnthropicEphemeralState.attachContentBlocks(signed, JSONArray().put(
-            JSONObject().put("type", "thinking").put("signature", "PRIVATE_ANTHROPIC"),
+        ), screenContext = "PRIVATE_SCREEN_CONTEXT"))
+        original.add(AgentMessage.assistant(
+            reasoningContent = "PRIVATE_THINKING",
+            toolCalls = listOf(AgentModelClient.ToolCall("call-1", "get_current_context", "PRIVATE_ARGUMENTS")),
+            replayState = ProviderReplayState.OpenAiResponses(listOf("PRIVATE_RESPONSES")),
         ))
-        GeminiEphemeralState.attachSteps(signed, JSONArray().put(JSONObject().put("thought_signature", "PRIVATE_GEMINI")))
-        GeminiEphemeralState.attachVertexParts(signed, JSONArray().put(JSONObject().put("thoughtSignature", "PRIVATE_VERTEX")))
-        original.put(signed).put(JSONObject().put("role", "tool").put("tool_call_id", "call-1").put("content", "PRIVATE_RESULT"))
-        original.put(response("读取完成。/workspace/result.txt ID=42").assistantMessage)
-        original.put(AgentConversationCodec.userTextMessage("最新请求原样保留"))
+        original.add(AgentMessage.ToolResult("call-1", "PRIVATE_RESULT"))
+        original.add(response("读取完成。/workspace/result.txt ID=42").assistantMessage)
+        original.add(AgentMessage.userText("最新请求原样保留"))
         val crossProtocolConfig = summaryConfig.copy(providerType = ProviderTypes.ANTHROPIC)
         val selected = provider(endpoint = EndpointKind.ANTHROPIC_MESSAGES) { request, _ ->
             assertIsolated(request)
@@ -422,16 +413,16 @@ class AgentCompactionExecutorTest {
         }
         val outcome = AgentContextCompactor(
             chatConfig, provider { _, _ -> error("Must not use main provider") }, AgentRunController(),
-            mainTools = JSONArray().put(JSONObject().put("private-main-tool", true)), mainSessionId = "main-session",
+            mainTools = listOf(AgentToolDefinition("private-main-tool")), mainSessionId = "main-session",
             messageProjector = { error("An isolated executor must not project the main prefix") }, enableCacheReuse = true,
             compactionExecutor = { AgentCompactionExecutor(crossProtocolConfig, selected) },
-        ).compactWithOutcome(original, 1, setOf("call-1"))
+        ).compactWithOutcome(original, 1)
 
         assertEquals(summaryConfig.providerId, outcome.providerId)
         assertEquals(summaryConfig.providerName, outcome.providerName)
         assertEquals(summaryConfig.model, outcome.model)
         assertEquals(summaryConfig.modelDisplayName, outcome.modelDisplayName)
-        assertEquals("最新请求原样保留", outcome.messages.getJSONObject(outcome.messages.length() - 1).getString("content"))
+        assertEquals("最新请求原样保留", (outcome.messages.last() as AgentMessage.User).plainText())
     }
 
     @Test
@@ -439,7 +430,7 @@ class AgentCompactionExecutorTest {
         val outcome = AgentContextCompactor(
             chatConfig, provider { _, _ -> response("已完成历史操作。") }, AgentRunController(),
             compactionExecutor = { null },
-        ).compactWithOutcome(messages(), 1, emptySet())
+        ).compactWithOutcome(messages(), 1)
         assertEquals(chatConfig.providerId, outcome.providerId)
         assertEquals(chatConfig.providerName, outcome.providerName)
         assertEquals(chatConfig.model, outcome.model)
@@ -450,15 +441,14 @@ class AgentCompactionExecutorTest {
         assertEquals(ProviderRequestPurpose.COMPACTION, request.purpose)
         assertEquals(summaryConfig.providerId, request.config.providerId)
         assertEquals(summaryConfig.model, request.config.model)
-        assertEquals(0, request.tools.length())
+        assertEquals(0, request.tools.size)
         assertTrue(request.toolResultImages.isEmpty())
         assertNotEquals("main-session", request.sessionId)
         assertFalse(request.config.hostedWebSearchEnabled)
-        assertFalse(request.config.supportsSearchSuggestions)
         assertFalse(request.effectiveConfig.usesHostedWebSearch)
-        assertEquals(2, request.messages.length())
-        assertEquals("system", request.messages.getJSONObject(0).getString("role"))
-        assertEquals("user", request.messages.getJSONObject(1).getString("role"))
+        assertEquals(2, request.messages.size)
+        assertEquals("system", AgentConversationCodec.toConversationMessage(request.messages[0]).role)
+        assertEquals("user", AgentConversationCodec.toConversationMessage(request.messages[1]).role)
         assertFalse(request.messages.toString().contains("PRIVATE_MAIN_PREFIX"))
         assertFalse(request.messages.toString().contains("PRIVATE_SUMMARY_SETTING"))
     }
@@ -468,24 +458,24 @@ class AgentCompactionExecutorTest {
         AgentModelClient.ConversationMessage("assistant", "已确认事实 $turn ".repeat(500)),
     ) }
 
-    private fun messages() = JSONArray().put(JSONObject().put("role", "system").put("content", "PRIVATE_MAIN_PREFIX")).also {
-        history().forEach { message -> it.put(AgentConversationCodec.toJsonObject(message)) }
+    private fun messages() = mutableListOf<AgentMessage>(AgentMessage.system("PRIVATE_MAIN_PREFIX")).apply {
+        history().mapNotNullTo(this, AgentConversationCodec::toAgentMessage)
     }
 
-    private fun response(text: String, stop: String = "stop") = ProviderResponse(
-        JSONObject().put("role", "assistant").put("content", text).put("finish_reason", stop),
-    )
+    private fun response(text: String, stop: String = "stop") = ProviderResponse(AgentMessage.assistant(
+        text, stopReason = io.github.mangi.eta.agent.model.provider.AssistantStopReason.fromWireValue(stop), rawStopReason = stop,
+    ))
 
-    private fun toolResponse() = ProviderResponse(JSONObject().put("role", "assistant").put("content", "")
-        .put("finish_reason", "tool_calls").put("tool_calls", JSONArray().put(JSONObject().put("id", "call-1")
-            .put("type", "function").put("function", JSONObject().put("name", "get_current_context").put("arguments", "{}")))))
+    private fun toolResponse() = ProviderResponse(AgentMessage.assistant(
+        toolCalls = listOf(AgentModelClient.ToolCall("call-1", "get_current_context", "{}")),
+    ))
 
     private fun provider(
         endpoint: EndpointKind = EndpointKind.CHAT_COMPLETIONS,
         block: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse,
     ): AgentProviderClient = object : AgentProviderClient {
         override val id = "fixture-protocol"
-        override val capabilities = ProviderCapabilities(endpoint, true, true, true, false, false, false)
+        override val capabilities = ProviderCapabilities(endpoint)
         override fun complete(request: ProviderRequest, runController: AgentRunController, onEvent: (ProviderEvent) -> Unit) =
             block(request, onEvent)
     }

@@ -15,7 +15,7 @@ import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSetting
-import io.github.mangi.eta.data.model.ProviderTypes
+import io.github.mangi.eta.data.model.ProviderModel
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -172,10 +172,65 @@ internal object RuntimeConfigRepository {
             subagentTools = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
+            requestCompactionEnabled = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
         )
     }
+
+    /**
+     * 只在实际生成上下文摘要时解析独立执行模型，不参与压缩触发条件或主模型选择。
+     *
+     * 完全未选择时返回 `null`，由调用方沿用本次 run 的实际 config / provider，不能重新读取
+     * 全局主模型。已选择但引用失效时明确失败，不静默回退；完整配置仍由执行侧 validate。
+     */
+    suspend fun contextCompactionRuntimeConfig(): AgentModelClient.ModelConfig? {
+        val settings = SettingsDataStore.contextCompactionSettings()
+        if (settings.providerId == null && settings.modelId == null) return null
+        // ensureBuiltInsMerged() 会调用 repairSelection()；摘要解析必须只读，不能修复主选择。
+        val resolved = resolveContextCompactionModel(settings, ProviderRepository.allProviders()) ?: return null
+        return contextCompactionSummaryConfig(buildRuntimeConfig(resolved.provider, resolved.model))
+    }
+
+    /** 精确匹配 provider ID + 本地 Model.id；不能按 API 名、显示名或其他 provider 的模型补齐。 */
+    internal fun resolveContextCompactionModel(
+        settings: ContextCompactionSettings,
+        providers: List<ProviderSetting>,
+    ): ProviderModel? {
+        if (settings.providerId == null && settings.modelId == null) return null
+        val providerId = settings.providerId?.takeIf { it.isNotBlank() }
+            ?: throw contextCompactionModelUnavailable("缺少供应商引用")
+        val modelId = settings.modelId?.takeIf { it.isNotBlank() }
+            ?: throw contextCompactionModelUnavailable("缺少本地模型引用")
+        val provider = providers.firstOrNull { it.id == providerId }
+            ?: throw contextCompactionModelUnavailable("所选供应商已删除或不存在")
+        if (!provider.isEnabled) throw contextCompactionModelUnavailable("所选供应商已停用")
+        val model = provider.models.firstOrNull { it.id == modelId }
+            ?: throw contextCompactionModelUnavailable("所选模型已删除或不属于该供应商")
+        if (!model.isEnabled) throw contextCompactionModelUnavailable("所选模型已停用")
+        return ProviderModel(provider, model)
+    }
+
+    /** 仅收窄摘要执行能力；连接、认证、自定义参数与模型默认思考能力保持 build 的合同。 */
+    internal fun contextCompactionSummaryConfig(
+        base: AgentModelClient.ModelConfig,
+    ): AgentModelClient.ModelConfig = base.copy(
+        terminalTools = false,
+        browserTools = false,
+        deviceDirectTools = false,
+        deviceSensitiveReadTools = false,
+        deviceSensitiveActionTools = false,
+        subagentTools = false,
+        hostedWebSearchEnabled = false,
+        autoCompactionEnabled = false,
+        requestCompactionEnabled = false,
+    )
+
+    private fun contextCompactionModelUnavailable(reason: String) = AgentModelFailure(
+        code = "COMPACTION_MODEL_UNAVAILABLE",
+        retryable = false,
+        message = "上下文压缩执行模型不可用：$reason。请重新选择已启用的供应商及模型；不会静默回退到主模型。",
+    )
 
     /**
      * 解析 Subagent 实际运行所用的模型配置与运行护栏。
@@ -239,6 +294,7 @@ internal object RuntimeConfigRepository {
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
+            requestCompactionEnabled = false,
         )
     }
 
@@ -349,6 +405,9 @@ internal object RuntimeConfigRepository {
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
+            responsesTurnLimitModelIds = if (model.responsesTurnLimitEnabled && effectiveProtocol == ApiProtocol.OPENAI_RESPONSES) {
+                listOf(model.modelId.trim())
+            } else emptyList(),
             openAiEndpointMode = if (effectiveProtocol.isOpenAi) effectiveProtocol.openAiEndpointMode else "",
             geminiEndpointMode = if (effectiveProtocol.isGemini) {
                 effectiveProtocol.geminiEndpointMode

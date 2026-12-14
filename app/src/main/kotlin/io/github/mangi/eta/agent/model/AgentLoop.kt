@@ -58,6 +58,7 @@ internal class AgentLoop(
     private val maxRounds: Int? = null,
     private val repeatToolBreakerEnabled: Boolean = false,
     subagentsDigestProvider: (() -> String)? = null,
+    compactionExecutor: (() -> AgentCompactionExecutor?)? = null,
 ) {
     data class Result(
         val content: String,
@@ -93,6 +94,7 @@ internal class AgentLoop(
         messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
         enableCacheReuse = true,
         subagentsDigestProvider = subagentsDigestProvider,
+        compactionExecutor = compactionExecutor,
     )
     private var supplementIndex = initialSupplementIndex
 
