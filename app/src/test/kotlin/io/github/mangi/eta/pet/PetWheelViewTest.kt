@@ -568,6 +568,55 @@ class PetWheelViewTest {
         }
     }
 
+    @Test
+    fun `shifted corner wheel protects the pet and can select all original actions`() {
+        val petX = 308.25f
+        val petY = 79.25f
+        mountWheel(checkNotNull(PetWheelGeometry.fit(0, 0, 360, 708, petX, petY,
+            44f, 41f, 1f, true, labels.size)))
+        val pet = PetWheelPoint(petX - placement.left, petY - placement.top)
+        assertTrue(placement.protects(pet.x, pet.y))
+        assertTrue(pet.y in 0f..<placement.height.toFloat())
+        view.beginGesture()
+        assertNull(view.point(pet.x, pet.y))
+        assertFalse(hasHintCallback())
+        assertFalse(view.finishGesture())
+        assertTrue(actions.isEmpty())
+        placement.points.forEachIndexed { index, point ->
+            touch(MotionEvent.ACTION_DOWN, point)
+            touch(MotionEvent.ACTION_UP, point)
+            assertEquals((0..index).toList(), actions)
+        }
+    }
+
+    @Test
+    fun `compact wheel keeps its tap targets and its dwell hint inside the view`() {
+        mountWheel(checkNotNull(PetWheelGeometry.fit(0, 0, 190, 190, 169f, 95f,
+            12f, 16f, 1f, true, labels.size)))
+        assertTrue(placement.designDensity < 1f)
+        val point = placement.points[6]
+        touch(MotionEvent.ACTION_DOWN, point)
+        advance(timeout)
+        assertHint(6)
+        val bounds = PetWheelView::class.java.getDeclaredField("hintBounds")
+            .apply { isAccessible = true }.get(view) as android.graphics.RectF
+        assertTrue(bounds.left >= 0 && bounds.right <= view.width)
+        assertTrue(bounds.top >= 0 && bounds.bottom <= view.height)
+        touch(MotionEvent.ACTION_UP, point)
+        assertTrue(actions.isEmpty())
+        touch(MotionEvent.ACTION_DOWN, point)
+        touch(MotionEvent.ACTION_UP, point)
+        assertEquals(listOf(6), actions)
+    }
+
+    private fun mountWheel(newPlacement: PetWheelPlacement) {
+        root.removeAllViews()
+        placement = newPlacement
+        view = PetWheelView(controller.get(), placement, labels) { actions += it }
+        view.onDismiss = { dismissals++ }
+        attachView()
+    }
+
     private fun attachView() {
         root.addView(view, FrameLayout.LayoutParams(placement.width, placement.height))
         shadowOf(Looper.getMainLooper()).idle()

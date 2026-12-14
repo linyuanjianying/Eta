@@ -204,11 +204,17 @@ class PetWheelGeometryTest {
     }
 
     @Test
-    fun `large protected pet falls back instead of shrinking orbit or moving its anchor`() {
+    fun `large protected pet still gets a full-size wheel that leaves its body and hit area clear`() {
         listOf(false, true).forEach { rightEdge ->
             val x = if (rightEdge) 944f else 104f
-            assertNull(PetWheelGeometry.fit(24, 72, 1024, 1672, x, 872f,
-                110f, 90f, 1f, rightEdge, 7))
+            val placement = requireNotNull(fit(petX = x, petHalfWidth = 110f, petHalfHeight = 90f, rightEdge = rightEdge))
+            val petBounds = requireNotNull(placement.petBounds)
+            assertEquals(120f, placement.orbit, EPSILON)
+            assertEquals(x - 110f - 12f, placement.left + petBounds.left, EPSILON)
+            assertEquals(x + 110f + 12f, placement.left + petBounds.right, EPSILON)
+            assertEquals(872f - 90f - 12f, placement.top + petBounds.top, EPSILON)
+            assertEquals(872f + 90f + 12f, placement.top + petBounds.bottom, EPSILON)
+            assertUsable(placement, 24, 72, 1024, 1672)
         }
     }
 
@@ -285,20 +291,98 @@ class PetWheelGeometryTest {
     }
 
     @Test
-    fun `insufficient narrow top bottom and landscape space requests a list instead of relocating the hub`() {
-        listOf(false, true).forEach { rightEdge ->
-            val petX = if (rightEdge) 944f else 104f
-            assertTrue(fit(petX = petX, rightEdge = rightEdge) != null)
-            assertNull("narrow screen", fit(right = 184, petX = 104f, rightEdge = rightEdge))
-            assertNull("pet near top", fit(petX = petX, petY = 112f, rightEdge = rightEdge))
-            assertNull("pet near bottom", fit(petX = petX, petY = 1632f, rightEdge = rightEdge))
-            assertNull("short landscape", fit(right = 2024, bottom = 292, petX = petX, petY = 182f, rightEdge = rightEdge))
+    fun `full sized wheel fits the reported whale girl position and the mirrored opposite corners`() {
+        // 480 dpi, usable portrait y = 156..2280; 90dp whale-girl rendered at 5x atlas scale.
+        for (rightEdge in listOf(false, true)) {
+            val petX = if (rightEdge) 925f else 190f
+            for (petY in listOf(338.5f, 393.5f, 1235.5f, 2132.5f)) {
+                // Use the wider swimming hitbox as well as the visible contentBox.
+                val placement = requireNotNull(fit(left = 0, top = 156, right = 1080, bottom = 2280,
+                    petX = petX, petY = petY, petHalfWidth = 180f, petHalfHeight = 147.5f,
+                    density = 3f, rightEdge = rightEdge))
+                assertEquals(360f, placement.orbit, EPSILON)
+                assertEquals(63f, placement.buttonRadius, EPSILON)
+                assertTrue(placement.protects(petX - placement.left, petY - placement.top))
+                assertUsable(placement, 0, 156, 1080, 2280)
+            }
         }
-        // There is ample screen space, but not inward space at this unchanged anchor.
-        assertNull(fit(petX = 1004f, rightEdge = false))
-        assertTrue(fit(petX = 1004f, rightEdge = true) != null)
-        assertNull(fit(petX = 44f, rightEdge = true))
-        assertTrue(fit(petX = 44f, rightEdge = false) != null)
+    }
+
+    @Test
+    fun `all positions on both sides remain selectable over varied densities and pet sizes`() {
+        for (dpi in listOf(.75f, 1f, 1.5f, 2.625f, 3f)) {
+            val left = (8 * dpi).roundToInt()
+            val top = (52 * dpi).roundToInt()
+            val right = left + (350 * dpi).roundToInt()
+            val bottom = top + (706 * dpi).roundToInt()
+            for (size in listOf(15f, 45f, 90f)) {
+                val halfWidth = .62f * size * dpi
+                val halfHeight = .55f * size * dpi
+                for (rightEdge in listOf(false, true)) {
+                    val petX = if (rightEdge) right - halfWidth else left + halfWidth
+                    for (step in 0..20) {
+                        val petY = top + halfHeight + (bottom - top - 2 * halfHeight) * (step / 20f)
+                        val placement = requireNotNull(fit(left, top, right, bottom, petX, petY,
+                            halfWidth, halfHeight, dpi, rightEdge))
+                        assertEquals(120f * dpi, placement.orbit, EPSILON)
+                        assertUsable(placement, left, top, right, bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `short landscape rotates the arc instead of shrinking a wheel that can still fit`() {
+        val placement = requireNotNull(fit(right = 1904, bottom = 252, petX = 1810f, petY = 162f,
+            rightEdge = true))
+        assertTrue(placement.arcStart in listOf(15f, 195f))
+        assertEquals(120f, placement.orbit, EPSILON)
+        assertUsable(placement, 24, 72, 1904, 252)
+    }
+
+    @Test
+    fun `only a genuinely small viewport scales the icons and still preserves seven distinct targets`() {
+        val placement = requireNotNull(fit(left = 0, top = 0, right = 190, bottom = 190,
+            petX = 169f, petY = 95f, petHalfWidth = 12f, petHalfHeight = 16f, rightEdge = true))
+        assertTrue(placement.designDensity in .55f..<1f)
+        assertEquals(120 * placement.designDensity, placement.arcRadius, EPSILON)
+        assertEquals(21 * placement.designDensity, placement.buttonRadius, EPSILON)
+        assertUsable(placement, 0, 0, 190, 190)
+    }
+
+    @Test
+    fun `a viewport with no space for usable targets or a pet covering it still requests a list`() {
+        assertNull(fit(left = 0, top = 0, right = 74, bottom = 74, petX = 37f, petY = 37f,
+            petHalfWidth = 1f, petHalfHeight = 1f))
+        assertNull(fit(left = 0, top = 0, right = 600, bottom = 900, petX = 300f, petY = 450f,
+            petHalfWidth = 300f, petHalfHeight = 450f))
+    }
+
+    private fun assertUsable(placement: PetWheelPlacement, left: Int, top: Int, right: Int, bottom: Int) {
+        assertTrue(placement.left >= left)
+        assertTrue(placement.top >= top)
+        assertTrue(placement.left + placement.width <= right)
+        assertTrue(placement.top + placement.height <= bottom)
+        assertEquals(7, placement.points.size)
+        val padding = 30 * placement.designDensity
+        placement.points.forEachIndexed { index, p ->
+            assertTrue(p.x - padding >= -EPSILON && p.x + padding <= placement.width + EPSILON)
+            assertTrue(p.y - padding >= -EPSILON && p.y + padding <= placement.height + EPSILON)
+            assertFalse(placement.protects(p.x, p.y))
+            assertEquals(index, PetWheelGeometry.hit(placement.points, p.x, p.y, placement.buttonRadius))
+            assertEquals(placement.orbit, distance(placement.hub, p), EPSILON)
+            val angle = Math.toDegrees(kotlin.math.atan2((p.y - placement.hub.y).toDouble(),
+                (p.x - placement.hub.x).toDouble()))
+            val sweep = (angle - placement.arcStart + 720) % 360
+            assertTrue(sweep <= 150 + EPSILON || sweep >= 360 - EPSILON)
+            placement.petBounds?.let { pet ->
+                assertTrue(p.x + padding < pet.left || p.x - padding > pet.right ||
+                    p.y + padding < pet.top || p.y - padding > pet.bottom)
+            }
+            if (index > 0) assertTrue(distance(p, placement.points[index - 1]) + EPSILON >=
+                2 * placement.buttonRadius + 8 * placement.designDensity)
+        }
     }
 
     @Test

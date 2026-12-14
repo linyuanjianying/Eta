@@ -568,23 +568,22 @@ internal class PetOverlayService : Service() {
         val location = IntArray(2); pet.getLocationOnScreen(location)
         val scale = pet.width.toFloat() / pack.width
         val body = pack.body
-        // The real visible body, not the transparent sprite canvas or the user's finger, is the hub.
+        // Protect the visible body and touch area even when an edge forces the wheel hub to shift.
         val centerX = (body.x + body.w / 2f) * scale
         val centerY = (body.y + body.h / 2f) * scale
         val touch = pet.touchBounds()
         val halfWidth = maxOf(body.w * scale / 2, abs(touch.left - centerX), abs(touch.right - centerX))
         val halfHeight = maxOf(body.h * scale / 2, abs(touch.top - centerY), abs(touch.bottom - centerY))
-        val placement = PetWheelGeometry.fit(b.left, b.top, b.right, b.bottom,
+        val placement = if (accessibility.isTouchExplorationEnabled || resources.configuration.fontScale > 1.3f) null
+        else PetWheelGeometry.fit(b.left, b.top, b.right, b.bottom,
             location[0] + centerX, location[1] + centerY, halfWidth, halfHeight,
             resources.displayMetrics.density, right, labels.size)
-        // If the anchored circle cannot fit near an edge, use the accessible list; never shift its hub away from the pet.
-        val listMode = accessibility.isTouchExplorationEnabled || resources.configuration.fontScale > 1.3f || placement == null
-        val w = if (listMode) dp(248).coerceAtMost(b.width()) else checkNotNull(placement).width
-        val h = if (listMode) dp(350).coerceAtMost(b.height()) else checkNotNull(placement).height
-        val x = if (listMode) { if (right) b.right - w else b.left } else checkNotNull(placement).left
-        val y = if (listMode) (ry.roundToInt() - h / 2).coerceIn(b.top, b.bottom - h) else checkNotNull(placement).top
+        val w = placement?.width ?: dp(248).coerceAtMost(b.width())
+        val h = placement?.height ?: dp(350).coerceAtMost(b.height())
+        val x = placement?.left ?: if (right) b.right - w else b.left
+        val y = placement?.top ?: (ry.roundToInt() - h / 2).coerceIn(b.top, b.bottom - h)
         val p = params(w, h, x, y).apply { flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH }
-        val v = if (listMode) {
+        val v = if (placement == null) {
             ScrollView(this).apply {
                 background = rounded(Color.rgb(30, 34, 48))
                 addView(LinearLayout(this@PetOverlayService).apply {
@@ -597,7 +596,7 @@ internal class PetOverlayService : Service() {
                     }
                 })
             }
-        } else PetWheelView(this, checkNotNull(placement), labels, ::execute).also {
+        } else PetWheelView(this, placement, labels, ::execute).also {
             it.onDismiss = { dismissMenu(); render() }
             it.beginGesture() // Start a fresh dwell timer only after the finger reaches a function icon.
             wheel = it

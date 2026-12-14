@@ -22,7 +22,6 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import io.github.mangi.eta.R
 import kotlin.math.ceil
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Native Canvas adaptation of the half-moon component; the Service still owns all business actions. */
@@ -32,7 +31,7 @@ internal class PetWheelView(
     private val labels: List<String>,
     private val action: (Int) -> Unit,
 ) : View(context) {
-    private val density = resources.displayMetrics.density
+    private val density = placement.designDensity
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF8FAFC.toInt()
@@ -46,15 +45,18 @@ internal class PetWheelView(
     private var hintAnimator: ValueAnimator? = null
     private val reveal = FloatArray(labels.size) { 1f }
     private var hintProgress = 1f
+    private var hintOnLeft = false
     private var tracking = false
     private val hole = Path().apply {
-        addCircle(placement.hub.x, placement.hub.y, placement.clearRadius, Path.Direction.CW)
+        val pet = placement.petBounds
+        if (pet == null) addCircle(placement.hub.x, placement.hub.y, placement.clearRadius, Path.Direction.CW)
+        else addRect(pet.left, pet.top, pet.right, pet.bottom, Path.Direction.CW)
     }
     private val trackBand = Path().apply {
         val r = placement.arcRadius
         val arc = Path().apply {
             addArc(RectF(placement.hub.x - r, placement.hub.y - r,
-                placement.hub.x + r, placement.hub.y + r), if (placement.right) 105f else -75f, 150f)
+                placement.hub.x + r, placement.hub.y + r), placement.arcStart, 150f)
         }
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -92,7 +94,7 @@ internal class PetWheelView(
     /** Non-executing hit-test shared by the pet's original drag stream and direct icon touches. */
     fun point(x: Float, y: Float): Int? {
         val next = if (!x.isFinite() || !y.isFinite() || x < 0 || y < 0 || x >= width || y >= height ||
-            hypot(x - placement.hub.x, y - placement.hub.y) <= placement.clearRadius) null
+            placement.protects(x, y)) null
         else PetWheelGeometry.hit(placement.points, x, y, placement.buttonRadius)
         val oldHint = visibleHint
         val now = SystemClock.uptimeMillis()
@@ -188,7 +190,7 @@ internal class PetWheelView(
         paint.style = Paint.Style.FILL
         hintLayout?.let { layout ->
             val saved = canvas.save()
-            canvas.translate((if (placement.right) 1 else -1) * 6 * density * (1 - hintProgress), 0f)
+            canvas.translate((if (hintOnLeft) 1 else -1) * 6 * density * (1 - hintProgress), 0f)
             paint.color = 0xD9262E3D.toInt()
             paint.alpha = (217 * hintProgress).roundToInt()
             canvas.drawRoundRect(hintBounds, hintBounds.height() / 2, hintBounds.height() / 2, paint)
@@ -229,7 +231,7 @@ internal class PetWheelView(
             paint.alpha = (128 * progress).roundToInt()
             canvas.drawCircle(0f, 0f, placement.buttonRadius - paint.strokeWidth / 2, paint)
             paint.style = Paint.Style.FILL
-            val iconSize = (20 * density).roundToInt()
+            val iconSize = (20 * density).roundToInt().coerceAtLeast(1)
             canvas.translate(-iconSize / 2f, -iconSize / 2f)
             icons[i].apply {
                 setBounds(0, 0, iconSize, iconSize)
@@ -247,19 +249,26 @@ internal class PetWheelView(
         val i = visibleHint ?: return
         val p = placement.points[i]
         val padding = 8 * density
-        val edge = if (placement.right) p.x - placement.buttonRadius - 8 * density
-            else p.x + placement.buttonRadius + 8 * density
-        val available = if (placement.right) edge - padding else width - padding - edge
-        val contentWidth = (available - 24 * density).toInt().coerceAtLeast(1)
+        val leftEdge = p.x - placement.buttonRadius - padding
+        val rightEdge = p.x + placement.buttonRadius + padding
+        val availableLeft = leftEdge - padding
+        val availableRight = width - padding - rightEdge
         val text = labels[i]
-        val target = minOf(contentWidth, ceil(textPaint.measureText(text)).toInt().coerceAtLeast(1))
+        val wanted = ceil(textPaint.measureText(text)).toInt().coerceAtLeast(1)
+        val preferred = if (placement.right) availableLeft else availableRight
+        val opposite = if (placement.right) availableRight else availableLeft
+        hintOnLeft = if (preferred >= wanted + 24 * density || preferred >= opposite) placement.right else !placement.right
+        val available = if (hintOnLeft) availableLeft else availableRight
+        val contentWidth = (available - 24 * density).toInt()
+        if (contentWidth < 1) return
+        val target = minOf(contentWidth, wanted)
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, target)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false)
             .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).build()
         hintLayout = layout
         val w = target + 24 * density
         val h = layout.height + 10 * density
-        val left = if (placement.right) edge - w else edge
+        val left = if (hintOnLeft) leftEdge - w else rightEdge
         val top = (p.y - h / 2).coerceIn(padding, (height - padding - h).coerceAtLeast(padding))
         hintBounds.set(left, top, left + w, top + h)
         if (!isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) {

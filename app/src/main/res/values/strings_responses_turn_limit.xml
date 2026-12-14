@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_responses_turn_limit_title">Responses turn-limit compatibility (Magpie)</string>
+    <string name="provider_responses_turn_limit_summary">Enable manually only for your standalone xingchi model on Magpie with a turn limit. Applies only to this model’s Responses chat requests. Restructures network history only: no summarizing, trimming, or local conversation changes. Cache hit rates may decrease. Unsupported media blocks in history that needs folding cause an explicit error instead of being silently dropped.</string>
+</resources>

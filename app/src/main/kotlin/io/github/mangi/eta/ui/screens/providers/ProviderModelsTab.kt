@@ -71,7 +71,9 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.auth.ProviderAuthException
+import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.GeminiProviderSetting
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderAuthModes
@@ -163,9 +165,10 @@ private fun Modifier.modelDialogScrollableBody(): Modifier = layout { measurable
 internal fun contextWindowInputError(
     value: String,
     errorMessage: String = "Context window must be a positive integer",
+    allowUnknown: Boolean = false,
 ): String? {
     val normalized = value.trim()
-    return if (normalized.toIntOrNull()?.let { it > 0 } == true) {
+    return if ((allowUnknown && normalized.isEmpty()) || normalized.toIntOrNull()?.let { it > 0 } == true) {
         null
     } else {
         errorMessage
@@ -524,6 +527,7 @@ internal fun ProviderModelsTab(
             show = editingModel != null,
             nativeGemini = provider is GeminiProviderSetting,
             vertexGemini = (provider as? GeminiProviderSetting)?.isVertexAi == true,
+            openAiCompatible = provider is OpenAiCompatibleProviderSetting || provider is CustomProviderSetting,
             model = activeEditingModel,
             isNew = isCreatingModel,
             isSaving = isMutatingModel,
@@ -859,6 +863,7 @@ private fun ModelEditDialog(
     show: Boolean,
     nativeGemini: Boolean,
     vertexGemini: Boolean,
+    openAiCompatible: Boolean,
     model: Model,
     isNew: Boolean,
     isSaving: Boolean,
@@ -884,6 +889,9 @@ private fun ModelEditDialog(
         // 早先拉取、未写入窗口的模型也带着远端标注，打开编辑时直接预填。
         TextFieldState((model.contextWindowOverride ?: model.contextWindow)?.toString().orEmpty())
     }
+    var responsesTurnLimitEnabled by remember(model.id, isNew) {
+        mutableStateOf(model.responsesTurnLimitEnabled)
+    }
     var reasoningOverrideActive by remember(model.id, isNew) {
         mutableStateOf(
             model.reasoningOverride != null || model.reasoningCapabilitiesOverride != null
@@ -903,7 +911,11 @@ private fun ModelEditDialog(
                 .orEmpty() + ReasoningEffort.DEFAULT
         )
     }
-    val contextError = contextWindowInputError(contextWindowOverrideTextState.text.toString())
+    val contextError = contextWindowInputError(
+        contextWindowOverrideTextState.text.toString(),
+        // Toggling compatibility must not require inventing a window for an existing model.
+        allowUnknown = !isNew && model.contextWindowOverride == null && model.contextWindow == null,
+    )
 
     fun resetAutomaticReasoning() {
         reasoningOverrideActive = false
@@ -924,6 +936,7 @@ private fun ModelEditDialog(
         contextWindowOverride = contextWindowOverrideTextState.text.toString().trim()
             .takeIf(String::isNotEmpty)
             ?.toInt(),
+        responsesTurnLimitEnabled = responsesTurnLimitEnabled,
         reasoningOverride = reasoningEnabled.takeIf { reasoningOverrideActive },
         reasoningCapabilitiesOverride = if (reasoningOverrideActive && reasoningEnabled) {
             val canDisable = !nativeGemini && ReasoningEffort.OFF in selectedReasoningEfforts
@@ -1115,6 +1128,38 @@ private fun ModelEditDialog(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 )
+                if (openAiCompatible) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isSaving) {
+                                responsesTurnLimitEnabled = !responsesTurnLimitEnabled
+                            }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.provider_responses_turn_limit_title),
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = responsesTurnLimitEnabled,
+                            onCheckedChange = { responsesTurnLimitEnabled = it },
+                            enabled = !isSaving,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.provider_responses_turn_limit_summary),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    )
+                }
                 (modelIdError ?: error)?.let { message ->
                     Text(
                         text = message,

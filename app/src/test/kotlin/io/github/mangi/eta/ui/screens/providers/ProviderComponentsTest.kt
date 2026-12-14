@@ -119,6 +119,11 @@ class ProviderComponentsTest {
         assertEquals(null, contextWindowInputError(" 256000 "))
         assertEquals("Context window must be a positive integer", contextWindowInputError("0"))
         assertEquals("Context window must be a positive integer", contextWindowInputError("999999999999"))
+        // An existing unknown window can stay unknown while only compatibility is changed.
+        assertEquals(null, contextWindowInputError("", allowUnknown = true))
+        assertEquals(null, contextWindowInputError("   ", allowUnknown = true))
+        assertEquals("Context window must be a positive integer", contextWindowInputError("0", allowUnknown = true))
+        assertEquals("Context window must be a positive integer", contextWindowInputError("999999999999", allowUnknown = true))
     }
 
     @Test

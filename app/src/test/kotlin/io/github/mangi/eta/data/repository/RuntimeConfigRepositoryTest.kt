@@ -21,6 +21,62 @@ import org.junit.Test
 
 class RuntimeConfigRepositoryTest {
     @Test
+    fun responsesTurnLimitIsAnExactPerModelOptInNotAProviderOrNameHeuristic() {
+        val selected = Model(
+            id = "local-xingchi", modelId = "  xingchi-standalone  ", displayName = "Magpie xingchi",
+            responsesTurnLimitEnabled = true,
+        )
+        val untouched = Model(id = "local-default", modelId = "gpt-6.1-sol", displayName = "Default")
+        val provider = OpenAiCompatibleProviderSetting(
+            id = "magpie", name = "Magpie", baseUrl = "https://example.invalid/v1",
+            endpointMode = OpenAiEndpointMode.RESPONSES, models = listOf(selected, untouched),
+        )
+        val enabled = RuntimeConfigRepository.buildRuntimeConfig(provider, selected)
+        assertEquals("xingchi-standalone", enabled.model)
+        assertEquals(listOf(enabled.model), enabled.responsesTurnLimitModelIds)
+        assertEquals(emptyList<String>(), RuntimeConfigRepository.buildRuntimeConfig(provider, untouched).responsesTurnLimitModelIds)
+        assertEquals(emptyList<String>(), RuntimeConfigRepository.buildRuntimeConfig(
+            provider, selected.copy(responsesTurnLimitEnabled = false),
+        ).responsesTurnLimitModelIds)
+        assertEquals(emptyList<String>(), RuntimeConfigRepository.buildRuntimeConfig(
+            provider.copy(id = "separate-provider", models = listOf(selected.copy(responsesTurnLimitEnabled = false))),
+            selected.copy(responsesTurnLimitEnabled = false),
+        ).responsesTurnLimitModelIds)
+        assertEquals(enabled, Json.decodeFromString<AgentModelClient.ModelConfig>(RuntimeConfigRepository.runtimeConfigJson(enabled)))
+    }
+
+    @Test
+    fun responsesTurnLimitAppliesToCustomResponsesButNotOtherProtocols() {
+        val model = Model(id = "local", modelId = "xingchi-standalone", displayName = "xingchi", responsesTurnLimitEnabled = true)
+        val custom = io.github.mangi.eta.data.model.CustomProviderSetting(
+            id = "custom", name = "Custom", baseUrl = "https://example.invalid/v1",
+            endpointMode = OpenAiEndpointMode.RESPONSES,
+        )
+        assertEquals(listOf(model.modelId), RuntimeConfigRepository.buildRuntimeConfig(custom, model).responsesTurnLimitModelIds)
+        val otherProtocols = listOf(
+            custom.copy(endpointMode = OpenAiEndpointMode.CHAT_COMPLETIONS),
+            OpenAiCompatibleProviderSetting(id = "chat", name = "Magpie", baseUrl = custom.baseUrl),
+            io.github.mangi.eta.data.model.AnthropicProviderSetting(id = "anthropic", name = "Anthropic", baseUrl = custom.baseUrl),
+            io.github.mangi.eta.data.model.GeminiProviderSetting(id = "gemini", name = "Gemini"),
+        )
+        for (provider in otherProtocols) {
+            assertEquals(emptyList<String>(), RuntimeConfigRepository.buildRuntimeConfig(provider, model).responsesTurnLimitModelIds)
+        }
+    }
+
+    @Test
+    fun oldModelAndRuntimeJsonDefaultToNoResponsesTurnLimitCompatibility() {
+        val model = Json.decodeFromString<Model>("""{"id":"local","modelId":"gpt-6.1-sol","displayName":"Magpie"}""")
+        assertFalse(model.responsesTurnLimitEnabled)
+        val runtime = Json.decodeFromString<AgentModelClient.ModelConfig>(
+            """{"baseUrl":"https://example.invalid","apiKey":"","model":"gpt-6.1-sol","systemPrompt":""}""",
+        )
+        assertEquals(emptyList<String>(), runtime.responsesTurnLimitModelIds)
+        val optedIn = model.copy(responsesTurnLimitEnabled = true, createdAt = 1L)
+        assertEquals(optedIn, Json.decodeFromString<Model>(Json.encodeToString(optedIn)))
+    }
+
+    @Test
     fun emptyProviderPromptStaysEmptyAcrossRuntimeSerialization() {
         val provider = OpenAiCompatibleProviderSetting(
             id = "prompt-provider", name = "测试", baseUrl = "https://example.invalid/v1",

@@ -128,6 +128,7 @@ internal object AgentRuntimeWire {
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
     private const val KEY_ANTHROPIC_VERSION = "anthropic_version"
     private const val KEY_OPENAI_ENDPOINT_MODE = "openai_endpoint_mode"
+    private const val KEY_RESPONSES_TURN_LIMIT_MODEL_IDS = "responses_turn_limit_model_ids"
     private const val KEY_GEMINI_ENDPOINT_MODE = "gemini_endpoint_mode"
     private const val KEY_VERTEX_PROJECT = "vertex_project"
     private const val KEY_VERTEX_LOCATION = "vertex_location"
@@ -358,6 +359,7 @@ internal object AgentRuntimeWire {
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
         putString(KEY_ANTHROPIC_VERSION, request.config.anthropicVersion)
         putString(KEY_OPENAI_ENDPOINT_MODE, request.config.openAiEndpointMode)
+        putStringArrayList(KEY_RESPONSES_TURN_LIMIT_MODEL_IDS, ArrayList(request.config.responsesTurnLimitModelIds))
         putString(KEY_GEMINI_ENDPOINT_MODE, request.config.geminiEndpointMode)
         putString(KEY_VERTEX_PROJECT, request.config.vertexProject)
         putString(KEY_VERTEX_LOCATION, request.config.vertexLocation)
@@ -508,6 +510,7 @@ internal object AgentRuntimeWire {
                     .ifBlank { io.github.mangi.eta.data.model.AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION },
                 openAiEndpointMode = bundle.getString(KEY_OPENAI_ENDPOINT_MODE).orEmpty()
                     .ifBlank { io.github.mangi.eta.data.model.OpenAiEndpointMode.CHAT_COMPLETIONS },
+                responsesTurnLimitModelIds = bundle.getStringArrayList(KEY_RESPONSES_TURN_LIMIT_MODEL_IDS)?.toList().orEmpty(),
                 geminiEndpointMode = io.github.mangi.eta.data.model.GeminiEndpointMode.normalize(
                     bundle.getString(KEY_GEMINI_ENDPOINT_MODE),
                 ),

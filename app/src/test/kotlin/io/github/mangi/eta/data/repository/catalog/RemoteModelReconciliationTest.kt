@@ -14,6 +14,21 @@ import org.junit.Test
 
 class RemoteModelReconciliationTest {
     @Test
+    fun remoteRefreshPreservesLocalTurnLimitOptInAndNeverEnablesNewModels() {
+        val stored = model("local", "xingchi-standalone", ModelSource.REMOTE).copy(responsesTurnLimitEnabled = true)
+        val fetched = listOf(
+            model("remote-existing", stored.modelId, ModelSource.REMOTE),
+            model("remote-new", "gpt-6.1-sol", ModelSource.REMOTE),
+        )
+        val merged = reconcileRemoteModels(listOf(stored), fetched, setOf("gpt-6.1-sol"), ProviderAuthModes.API_KEY)
+        assertEquals(listOf(true, false), merged.models.map { it.responsesTurnLimitEnabled })
+        val disabled = reconcileRemoteModels(
+            listOf(stored.copy(responsesTurnLimitEnabled = false)), fetched, emptySet(), ProviderAuthModes.API_KEY,
+        )
+        assertFalse(disabled.models.single().responsesTurnLimitEnabled)
+    }
+
+    @Test
     fun accountCatalogRemovesUnavailableAutomaticModelsAndPreservesMatchingLocalIdentity() {
         val kept = model("local-kept", "available", ModelSource.CATALOG).copy(
             isEnabled = false, contextWindowOverride = 64_000,

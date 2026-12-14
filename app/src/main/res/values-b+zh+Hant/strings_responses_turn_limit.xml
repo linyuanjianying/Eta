@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_responses_turn_limit_title">Responses 輪數限制相容（Magpie）</string>
+    <string name="provider_responses_turn_limit_summary">僅為 Magpie 上有輪數限制的獨立 xingchi 模型手動開啟，僅對本模型的 Responses 對話請求生效。只重組網路歷史，不摘要、不裁剪、不修改本機對話；快取命中率可能下降。需要折疊的歷史含不支援的媒體區塊時會明確報錯，不會靜默捨棄。</string>
+</resources>

@@ -14,7 +14,14 @@ internal object ResponsesRequestBuilder {
         tools: JSONArray,
         purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     ): JSONObject {
-        val input = buildInput(messages)
+        val builtInput = buildInput(messages)
+        val input = if (
+            purpose == ProviderRequestPurpose.CHAT && config.model in config.responsesTurnLimitModelIds
+        ) {
+            ResponsesTurnLimitAdapter.adapt(builtInput)
+        } else {
+            builtInput
+        }
         val responseTools = buildTools(tools, config.usesHostedWebSearch)
         val instructions = OpenAiRequestMessages.responsesInstructions(messages)
             .ifBlank { config.systemPrompt }

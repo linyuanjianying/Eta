@@ -18,6 +18,7 @@ import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.SubagentSettings
@@ -377,6 +378,11 @@ internal object RuntimeConfigRepository {
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
             openAiEndpointMode = endpointMode,
+            responsesTurnLimitModelIds = if (
+                model.responsesTurnLimitEnabled &&
+                (profile?.providerType ?: provider.runtimeProviderType) == ProviderTypes.OPENAI_COMPATIBLE &&
+                endpointMode == OpenAiEndpointMode.RESPONSES
+            ) listOf(model.modelId.trim()) else emptyList(),
             geminiEndpointMode = (provider as? GeminiProviderSetting)?.endpointMode
                 ?.let(GeminiEndpointMode::normalize)
                 ?: GeminiEndpointMode.AI_STUDIO,

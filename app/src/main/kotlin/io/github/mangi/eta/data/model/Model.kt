@@ -26,7 +26,9 @@ data class Model(
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBody: List<CustomBody> = emptyList(),
     val source: ModelSource = ModelSource.MANUAL,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // Explicit local opt-in; never inferred from the provider or model name.
+    val responsesTurnLimitEnabled: Boolean = false,
 ) {
     val effectiveContextWindow: Int?
         get() = contextWindowOverride

@@ -406,6 +406,7 @@ internal object AgentModelClient {
         val authMode: String = ProviderAuthModes.API_KEY,
         val requestCompactionEnabled: Boolean = false,
         val requestCompactionInterval: Int = Prefs.DEFAULT_REQUEST_COMPACTION_INTERVAL,
+        val responsesTurnLimitModelIds: List<String> = emptyList(),
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {

@@ -98,6 +98,8 @@ internal data class ProviderModelEntity(
     @ColumnInfo(name = "custom_body_json") val customBodyJson: String,
     val source: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "responses_turn_limit_enabled", defaultValue = "0")
+    val responsesTurnLimitEnabled: Boolean = false,
 )
 
 internal data class ProviderWithModels(
@@ -271,6 +273,7 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         customBodyJson = ProviderJson.encodeBody(customBody),
         source = source.name.lowercase(),
         createdAt = createdAt,
+        responsesTurnLimitEnabled = responsesTurnLimitEnabled,
     )
 
 private fun ProviderModelEntity.toDomain(): Model =
@@ -306,6 +309,7 @@ private fun ProviderModelEntity.toDomain(): Model =
             if (isBuiltIn) ModelSource.CATALOG else ModelSource.MANUAL
         ),
         createdAt = createdAt,
+        responsesTurnLimitEnabled = responsesTurnLimitEnabled,
     )
 
 private object ProviderJson {

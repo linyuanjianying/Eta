@@ -36,6 +36,32 @@ import io.github.mangi.eta.agent.runtime.archive.replayProjection
 @Config(sdk = [34, 36])
 class AgentRuntimeWireTest {
     @Test
+    fun responsesTurnLimitModelSelectionSurvivesIpcAndOldRequestsDefaultToEmpty() {
+        for (ids in listOf(emptyList(), listOf("xingchi-standalone", "case-SENSITIVE-ID"))) {
+            val request = AgentRuntimeWire.RunRequest(
+                runId = "turn-limit", prompt = "test", images = emptyList(),
+                config = AgentModelClient.ModelConfig(
+                    baseUrl = "https://example.invalid", apiKey = "", model = "xingchi-standalone", systemPrompt = "",
+                    responsesTurnLimitModelIds = ids,
+                ),
+            )
+            for (bundle in listOf(AgentRuntimeWire.toLegacyBundle(request), AgentRuntimeWire.toBundle(request, emptyList()))) {
+                assertEquals(ids, AgentRuntimeWire.runRequestFromBundle(bundle).config.responsesTurnLimitModelIds)
+                val parcel = Parcel.obtain()
+                try {
+                    parcel.writeBundle(bundle)
+                    parcel.setDataPosition(0)
+                    assertEquals(ids, AgentRuntimeWire.runRequestFromBundle(parcel.readBundle()!!).config.responsesTurnLimitModelIds)
+                } finally {
+                    parcel.recycle()
+                }
+                bundle.remove("responses_turn_limit_model_ids")
+                assertEquals(emptyList<String>(), AgentRuntimeWire.runRequestFromBundle(bundle).config.responsesTurnLimitModelIds)
+            }
+        }
+    }
+
+    @Test
     fun searchSuggestionsCapabilityIsOptionalAndHtmlIsNeverDurable() {
         val request = AgentRuntimeWire.RunRequest(
             runId = "search", prompt = "测试", images = emptyList(),
