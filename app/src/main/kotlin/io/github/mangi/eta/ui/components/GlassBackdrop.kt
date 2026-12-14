@@ -31,11 +31,8 @@ internal val LocalGlassBackdropVisualActive = staticCompositionLocalOf { true }
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
-    if (!LocalGlassBackdropVisualActive.current || !isRuntimeShaderSupported()) return null
-    return rememberLayerBackdrop {
-        drawRect(containerColor)
-        drawContent()
-    }
+    if (!isRuntimeShaderSupported()) return null
+    return rememberLayerBackdrop(backgroundColor = containerColor)
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
@@ -48,7 +45,8 @@ internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
 @Stable
 internal class DemandSceneBackdrop(
     private val delegate: LayerBackdrop,
-    private val fallbackColor: Color = Color.Transparent,
+    @Volatile
+    var fallbackColor: Color = Color.Transparent,
 ) : Backdrop {
     private val mainHandler = Handler(Looper.getMainLooper())
 

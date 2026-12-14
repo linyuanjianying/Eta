@@ -55,7 +55,7 @@ fun ScaffoldPage(
     val isVisualActive = LocalGlassBackdropVisualActive.current
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
+    val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
     if (isVisualActive && demandPageBackdrop != null) {
@@ -83,6 +83,7 @@ fun ScaffoldPage(
         (isTopBarGlassActive || demandPageBackdrop?.isActive == true)
     if (demandPageBackdrop != null) {
         SideEffect {
+            demandPageBackdrop.fallbackColor = surfaceColor
             demandPageBackdrop.setDelegateAttached(captureActive)
         }
     }
@@ -159,7 +160,7 @@ fun PageScaffold(
     val isVisualActive = LocalGlassBackdropVisualActive.current
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
+    val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
     if (isVisualActive && demandPageBackdrop != null) {
@@ -183,6 +184,7 @@ fun PageScaffold(
         (isTopBarGlassActive || demandPageBackdrop?.isActive == true)
     if (demandPageBackdrop != null) {
         SideEffect {
+            demandPageBackdrop.fallbackColor = surfaceColor
             demandPageBackdrop.setDelegateAttached(captureActive)
         }
     }
