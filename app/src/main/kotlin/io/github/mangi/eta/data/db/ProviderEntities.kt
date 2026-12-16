@@ -83,6 +83,7 @@ internal data class ProviderModelEntity(
     @ColumnInfo(name = "context_window") val contextWindow: Int?,
     @ColumnInfo(name = "context_window_override") val contextWindowOverride: Int?,
     @ColumnInfo(name = "max_output_tokens") val maxOutputTokens: Int? = null,
+    @ColumnInfo(name = "max_output_tokens_override") val maxOutputTokensOverride: Int? = null,
     @ColumnInfo(name = "input_modalities_json") val inputModalitiesJson: String,
     @ColumnInfo(name = "output_modalities_json") val outputModalitiesJson: String,
     @ColumnInfo(name = "attachment") val attachment: Boolean?,
@@ -102,8 +103,6 @@ internal data class ProviderModelEntity(
     @ColumnInfo(name = "custom_body_json") val customBodyJson: String,
     val source: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "responses_turn_limit_enabled", defaultValue = "0")
-    val responsesTurnLimitEnabled: Boolean = false,
 )
 
 internal data class ProviderWithModels(
@@ -262,6 +261,7 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         contextWindow = contextWindow,
         contextWindowOverride = contextWindowOverride,
         maxOutputTokens = maxOutputTokens,
+        maxOutputTokensOverride = maxOutputTokensOverride,
         inputModalitiesJson = ProviderJson.encodeStrings(inputModalities),
         outputModalitiesJson = ProviderJson.encodeStrings(outputModalities),
         attachment = attachment,
@@ -281,7 +281,6 @@ private fun Model.toEntity(providerId: String): ProviderModelEntity =
         customBodyJson = ProviderJson.encodeBody(customBody),
         source = source.name.lowercase(),
         createdAt = createdAt,
-        responsesTurnLimitEnabled = responsesTurnLimitEnabled,
     )
 
 private fun ProviderModelEntity.toDomain(): Model =
@@ -296,6 +295,7 @@ private fun ProviderModelEntity.toDomain(): Model =
         contextWindow = contextWindow,
         contextWindowOverride = contextWindowOverride,
         maxOutputTokens = maxOutputTokens,
+        maxOutputTokensOverride = maxOutputTokensOverride,
         inputModalities = ProviderJson.decodeStrings(inputModalitiesJson).ifEmpty {
             listOf(Model.TEXT_MODALITY)
         },
@@ -321,7 +321,6 @@ private fun ProviderModelEntity.toDomain(): Model =
             if (isBuiltIn) ModelSource.CATALOG else ModelSource.MANUAL
         ),
         createdAt = createdAt,
-        responsesTurnLimitEnabled = responsesTurnLimitEnabled,
     )
 
 private object ProviderJson {

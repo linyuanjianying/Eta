@@ -241,6 +241,28 @@ class AgentConversationStoreTest {
     }
 
     @Test
+    fun pagedStatsKeepCustomSummaryCostsSeparate() = runBlocking {
+        for (custom in listOf(true, false)) {
+            val id = "paged-$custom"
+            val notice = SystemNoticeMessageUi(
+                id = "summary-$id", code = SystemNoticeCode.ContextCompaction,
+                archiveId = "archive-$id", tokensBefore = 40_000,
+                usage = TokenUsageUi(inputTokens = 40_000, outputTokens = 500, compactionUsesCustomModel = custom),
+            )
+            val state = AgentChatHomeUiState(
+                messages = listOf(notice) + List(128) { AgentMessageUi("$id-$it", "answer") },
+                input = "", isStreaming = false, thinkingEnabled = false, modelId = "chat-a",
+            )
+            AgentConversationStore.save(context, id, mapOf(id to state), mapOf(id to id), mapOf(id to 1L))
+            val page = AgentConversationStore.loadRecentMessages(context, id)
+            assertEquals(1, page.startIndex)
+            val summary = checkNotNull(page.earlierStatsPrefix.diagnosticsCursor.currentCompaction)
+            assertEquals(!custom, summary.costComparable)
+            assertEquals(40_000L, summary.compactionInput)
+        }
+    }
+
+    @Test
     fun malformedCompactionIdentityDoesNotLoseMeasuredUsageOrCreateIdentityOnlyUsage() = runBlocking {
         val dao = EtaDatabase.get(context).conversationDao()
         dao.insertConversations(listOf(ConversationEntity("identity", "A chat", false, createdAt = 1L, updatedAt = 1L, modelId = "main-model-a")))

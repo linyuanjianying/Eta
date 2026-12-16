@@ -32,7 +32,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** This picker uses provider.id + local Model.id, independently of the request-count target. */
+/** This picker uses provider.id + local Model.id. */
 internal fun List<ProviderSetting>.findEnabledContextCompactionModel(
     settings: ContextCompactionSettings,
 ): ProviderModel? {

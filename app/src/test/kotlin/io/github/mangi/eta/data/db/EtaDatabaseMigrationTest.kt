@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
     @Test
-    fun migration6To37PreservesDataAndMovesCompleteConversationContext() {
+    fun migration6To38PreservesDataAndMovesCompleteConversationContext() {
         val context = RuntimeEnvironment.getApplication() as Context
         val databaseName = "migration-${UUID.randomUUID()}.db"
         createFixture(context, databaseName)
@@ -123,7 +123,7 @@ class EtaDatabaseMigrationTest {
             assertEquals(false, migratedMessage.isEdited)
             assertEquals(null, migratedMessage.compactionModelJson)
             assertEquals("[]", migratedMessage.sourcesJson)
-            assertEquals(listOf(false, false), provider.models.map { it.responsesTurnLimitEnabled })
+            assertEquals(listOf<Int?>(null, null), provider.models.map { it.maxOutputTokensOverride })
             assertEquals(emptyList<RuntimeInFlightRunWithEvents>(), inFlightRuns)
             assertEquals(listOf("mcp-1"), mcpServers.map { it.id })
             assertEquals(null, mcpServers.single().toolsExpireAt)
@@ -231,13 +231,13 @@ class EtaDatabaseMigrationTest {
     }
 
     @Test
-    fun local31And32KeepCompactionIdentityAndModelOptIn() {
-        for (version in listOf(31, 32)) verifyBranchUpgrade(version, local = true)
+    fun local31And32And37KeepCompactionIdentity() {
+        for (version in listOf(31, 32, 37)) verifyBranchUpgrade(version, local = true)
     }
 
     @Test
-    fun upstream31Through36KeepSourcesAndProjectLinks() {
-        for (version in 31..36) verifyBranchUpgrade(version, local = false)
+    fun upstream31Through37KeepSourcesAndProjectLinks() {
+        for (version in 31..37) verifyBranchUpgrade(version, local = false)
     }
 
     private fun verifyBranchUpgrade(version: Int, local: Boolean) {
@@ -250,18 +250,22 @@ class EtaDatabaseMigrationTest {
             .build()
         try {
             createFixture(context, name, version) { db ->
-                val through = if (local) 30 else version
+                val through = if (!local) version else if (version == 37) 36 else 30
                 migrations().filter { it.endVersion <= through }.forEach { it.migrate(db) }
                 if (local) {
                     db.execSQL("ALTER TABLE conversation_messages ADD COLUMN compaction_model_json TEXT")
                     db.execSQL("UPDATE conversation_messages SET compaction_model_json = ?", arrayOf(identity))
-                    if (version == 32) {
+                    if (version >= 32) {
                         db.execSQL(
                             "ALTER TABLE provider_models ADD COLUMN responses_turn_limit_enabled INTEGER NOT NULL DEFAULT 0"
                         )
                         db.execSQL("UPDATE provider_models SET responses_turn_limit_enabled = 1 WHERE id = 'manual-id'")
                     }
-                } else {
+                }
+                if (!local && version == 37) {
+                    db.execSQL("UPDATE provider_models SET max_output_tokens_override = 4096 WHERE id = 'manual-id'")
+                }
+                if (!local || version == 37) {
                     db.execSQL("UPDATE conversation_messages SET sources_json = ?", arrayOf(sources))
                     if (version >= 32) {
                         db.execSQL("INSERT INTO projects (id, name, instructions, created_at, updated_at) VALUES ('p', 'P', '', 1, 1)")
@@ -274,12 +278,14 @@ class EtaDatabaseMigrationTest {
                 val message = dao.messages().single()
                 assertEquals("旧消息", message.content)
                 assertEquals(if (local) identity else null, message.compactionModelJson)
-                assertEquals(if (local) "[]" else sources, message.sourcesJson)
-                val projectId = if (!local && version >= 32) "p" else null
+                assertEquals(if (local && version < 37) "[]" else sources, message.sourcesJson)
+                val projectId = if ((!local || version == 37) && version >= 32) "p" else null
                 assertEquals(projectId, dao.conversationProjectId("conv-1"))
                 assertEquals(projectId, database.projectDao().projectById("p")?.id)
                 val models = database.providerDao().providerById("provider-1")!!.toDomain().models
-                assertEquals(listOf(false, local && version == 32), models.map { it.responsesTurnLimitEnabled })
+                assertEquals(listOf("built-in", "manual"), models.map { it.modelId })
+                val outputOverride = if (!local && version == 37) 4096 else null
+                assertEquals(listOf(null, outputOverride), models.map { it.maxOutputTokensOverride })
             }
         } finally {
             database.close()
@@ -331,6 +337,7 @@ class EtaDatabaseMigrationTest {
             EtaDatabase.MIGRATION_34_35,
             EtaDatabase.MIGRATION_35_36,
             EtaDatabase.MIGRATION_36_37,
+            EtaDatabase.MIGRATION_37_38,
         )
     }
 

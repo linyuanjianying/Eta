@@ -172,7 +172,6 @@ internal object RuntimeConfigRepository {
             subagentTools = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
-            requestCompactionEnabled = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
         )
@@ -223,7 +222,6 @@ internal object RuntimeConfigRepository {
         subagentTools = false,
         hostedWebSearchEnabled = false,
         autoCompactionEnabled = false,
-        requestCompactionEnabled = false,
     )
 
     private fun contextCompactionModelUnavailable(reason: String) = AgentModelFailure(
@@ -294,7 +292,6 @@ internal object RuntimeConfigRepository {
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
-            requestCompactionEnabled = false,
         )
     }
 
@@ -394,20 +391,15 @@ internal object RuntimeConfigRepository {
             model = model.modelId.trim(),
             modelDisplayName = model.displayName.trim(),
             contextWindow = model.effectiveContextWindow,
-            maxOutputTokens = model.maxOutputTokens,
+            maxOutputTokens = model.effectiveMaxOutputTokens,
             supportsImageInput = !model.isKnownTextOnly,
             supportsTemperature = model.supportsTemperature,
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
-            requestCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_REQUEST_COMPACTION_ENABLED),
-            requestCompactionInterval = Prefs.requestCompactionInterval(),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
-            responsesTurnLimitModelIds = if (model.responsesTurnLimitEnabled && effectiveProtocol == ApiProtocol.OPENAI_RESPONSES) {
-                listOf(model.modelId.trim())
-            } else emptyList(),
             openAiEndpointMode = if (effectiveProtocol.isOpenAi) effectiveProtocol.openAiEndpointMode else "",
             geminiEndpointMode = if (effectiveProtocol.isGemini) {
                 effectiveProtocol.geminiEndpointMode

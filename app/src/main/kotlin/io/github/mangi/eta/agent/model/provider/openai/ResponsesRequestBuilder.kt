@@ -34,10 +34,7 @@ internal object ResponsesRequestBuilder {
             supportsImages = config.supportsImageInput,
             toolResultImages = toolResultImages,
         )
-        val builtInput = buildInput(normalized)
-        val input = if (purpose == ProviderRequestPurpose.CHAT && config.model in config.responsesTurnLimitModelIds) {
-            ResponsesTurnLimitAdapter.adapt(builtInput)
-        } else builtInput
+        val input = buildInput(normalized)
         val responseTools = buildTools(tools, config.usesHostedWebSearch)
         val instructions = OpenAiRequestMessages.responsesInstructions(normalized)
             .ifBlank { config.systemPrompt }
@@ -65,6 +62,17 @@ internal object ResponsesRequestBuilder {
         request.remove("reasoning")
         ProviderReasoning.applyResponsesRequest(request, config)
         SubscriptionResponsesRequest.configure(request, config)
+        if (compat.supportsMaxOutputTokens && !request.has("max_output_tokens")) {
+            val estimatedChars = instructions.length + input.toString().length + responseTools.toString().length
+            ProtocolCompat.resolveMaxOutputTokens(
+                requestedMaxTokens = config.knownMaxOutputTokens,
+                contextWindow = config.knownContextWindow,
+                estimatedInputChars = estimatedChars,
+                minFloor = ProtocolCompat.OPENAI_RESPONSES_MIN_OUTPUT_TOKENS,
+            )?.let { limit ->
+                request.put("max_output_tokens", limit)
+            }
+        }
         val sentEffort = request.optJSONObject("reasoning")?.optString("effort")?.takeIf(String::isNotBlank)
         if (!ProtocolCompat.allowsTemperature(compat.supportsTemperature, sentEffort)) {
             request.remove("temperature")
@@ -199,7 +207,7 @@ internal object ResponsesRequestBuilder {
                     .put("type", "function")
                     .put("name", tool.name)
                     .put("description", tool.description)
-                    .put("parameters", tool.parametersObject())
+                    .put("parameters", OpenAiToolSchema.normalize(tool.parametersObject()))
                     .put("strict", false),
             )
         }

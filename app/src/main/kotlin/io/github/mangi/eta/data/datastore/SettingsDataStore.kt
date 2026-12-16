@@ -39,8 +39,7 @@ internal object SettingsDataStore {
     private val IMAGE_GEN_SETTINGS = stringPreferencesKey("image_gen_settings_v1")
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
-    // A new, independent execution-model setting. Never read/migrate withdrawn compaction keys
-    // or the request-count trigger target from Prefs.
+    // A new, independent execution-model setting. Never read/migrate withdrawn compaction keys.
     private val CONTEXT_COMPACTION_EXECUTION = stringPreferencesKey("context_compaction_execution_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
     private val speechJson = Json {

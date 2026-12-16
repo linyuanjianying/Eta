@@ -33,7 +33,6 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
-import io.github.mangi.eta.config.RequestCompactionTarget
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.ContextCompactionSettings
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -200,8 +199,7 @@ private fun SettingsPageContent(
         "$providerDisplayName / ${selectedModel?.displayName ?: stringResource(R.string.settings_model_not_selected)}"
     } ?: stringResource(R.string.settings_not_configured)
 
-    // Independent summary executor. Never derive this selection from the request-count target
-    // or resolve "follow main" against the global settings-page selection.
+    // Independent summary executor. Never resolve "follow main" against the global settings-page selection.
     var contextCompactionReadRetry by remember { mutableIntStateOf(0) }
     val contextCompactionSettingsFlow = remember(contextCompactionReadRetry) {
         SettingsDataStore.contextCompactionSettingsFlow()
@@ -263,86 +261,6 @@ private fun SettingsPageContent(
         mutableStateOf(Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance))
     }
     val agentPrefs = remember { Prefs.localAgentPreferences() }
-    var requestCompactionSettings by remember(agentPrefs) {
-        mutableStateOf(readRequestCompactionSettings(agentPrefs))
-    }
-    val requestCompactionTargetDetails = remember(providers, requestCompactionSettings.target) {
-        providers.findEnabledRequestCompactionTarget(requestCompactionSettings.target)
-    }
-    var requestCompactionDraft by rememberSaveable(stateSaver = RequestCompactionSettingsDraft.Saver) {
-        mutableStateOf<RequestCompactionSettingsDraft?>(null)
-    }
-    var retainedRequestCompactionDraft by remember { mutableStateOf<RequestCompactionSettingsDraft?>(null) }
-    if (requestCompactionDraft != null) retainedRequestCompactionDraft = requestCompactionDraft
-    var requestCompactionSaving by remember { mutableStateOf(false) }
-    DisposableEffect(agentPrefs) {
-        val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
-            when (key) {
-                null,
-                Prefs.Keys.AGENT_REQUEST_COMPACTION_ENABLED,
-                Prefs.Keys.AGENT_REQUEST_COMPACTION_INTERVAL,
-                Prefs.Keys.AGENT_REQUEST_COMPACTION_TARGET_JSON,
-                -> if (!requestCompactionSaving) {
-                    // Do not publish the in-memory edit before the disk commit finishes.
-                    requestCompactionSettings = readRequestCompactionSettings(changedPrefs)
-                }
-            }
-        }
-        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
-        requestCompactionSettings = readRequestCompactionSettings(targetPrefs)
-        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    val openRequestCompactionSettings: () -> Unit = {
-        val latest = readRequestCompactionSettings(agentPrefs)
-        requestCompactionSettings = latest
-        requestCompactionDraft = RequestCompactionSettingsDraft(
-            enabled = latest.enabled,
-            interval = latest.interval.toString(),
-            target = latest.target,
-        )
-    }
-    val saveRequestCompactionSettings: (RequestCompactionSettingsDraft, Int) -> Unit = { draft, interval ->
-        if (
-            !requestCompactionSaving &&
-            requestCompactionDraft === draft &&
-            (!draft.enabled || providers.findEnabledRequestCompactionTarget(draft.selectedTarget) != null)
-        ) {
-            val enabled = draft.enabled
-            val target = draft.selectedTarget
-            requestCompactionSaving = true
-            coroutineScope.launch {
-                try {
-                    val saved = withContext(Dispatchers.IO) {
-                        runCatching {
-                            Prefs.setRequestCompactionSettings(
-                                enabled = enabled,
-                                interval = interval,
-                                service = EtaApp.serviceInstance,
-                                target = target,
-                            )
-                        }.getOrDefault(false)
-                    }
-                    if (saved) {
-                        requestCompactionSettings = readRequestCompactionSettings(agentPrefs)
-                    }
-                    if (requestCompactionDraft === draft) {
-                        if (saved) {
-                            requestCompactionDraft = null
-                        } else {
-                            Toast.makeText(
-                                context.applicationContext,
-                                context.getString(R.string.settings_write_failed),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                } finally {
-                    requestCompactionSaving = false
-                }
-            }
-        }
-    }
     val pickerState = remember(providers, selectedProviderId, selectedModelId) {
         AgentModelPickerProjector.project(providers, selectedProviderId, selectedModelId)
     }
@@ -428,13 +346,10 @@ private fun SettingsPageContent(
     LaunchedEffect(Unit) {
         refreshSystemStatuses()
     }
-    DisposableEffect(lifecycleOwner, agentPrefs) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshSystemStatuses()
-                if (!requestCompactionSaving) {
-                    requestCompactionSettings = readRequestCompactionSettings(agentPrefs)
-                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -549,17 +464,6 @@ private fun SettingsPageContent(
                 onDismissFinished = contextCompactionEditor::dismissFinished,
                 onSave = saveContextCompactionModel,
             )
-            RequestCompactionSettingsDialog(
-                show = requestCompactionDraft != null,
-                draft = requestCompactionDraft ?: retainedRequestCompactionDraft,
-                providers = providers,
-                saving = requestCompactionSaving,
-                onDismiss = { if (!requestCompactionSaving) requestCompactionDraft = null },
-                onDismissFinished = {
-                    if (requestCompactionDraft == null) retainedRequestCompactionDraft = null
-                },
-                onSave = saveRequestCompactionSettings,
-            )
             val activeUpdate = availableUpdate ?: retainedUpdate
             GlassDialog(
                 show = availableUpdate != null,
@@ -640,31 +544,6 @@ private fun SettingsPageContent(
                     enabled = contextCompactionState !is ContextCompactionSettingsLoadState.Loading &&
                         !contextCompactionEditor.saving,
                     onClick = openContextCompactionModelSettings,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.settings_request_compaction),
-                    summary = if (requestCompactionTargetDetails != null) {
-                        val details = requestCompactionTargetDetails
-                        val targetSummary = stringResource(
-                            R.string.settings_request_compaction_target_summary,
-                            details.provider.requestCompactionLabel(providers),
-                            details.model.requestCompactionLabel(details.provider.models),
-                            requestCompactionSettings.interval,
-                        )
-                        if (requestCompactionSettings.enabled) targetSummary else {
-                            stringResource(R.string.settings_request_compaction_off) + " · " + targetSummary
-                        }
-                    } else {
-                        val missingSummary = stringResource(
-                            R.string.settings_request_compaction_target_missing_summary,
-                            requestCompactionSettings.interval,
-                        )
-                        if (requestCompactionSettings.enabled) missingSummary else {
-                            stringResource(R.string.settings_request_compaction_off) + " · " + missingSummary
-                        }
-                    },
-                    enabled = agentPrefs != null && !requestCompactionSaving,
-                    onClick = openRequestCompactionSettings,
                 )
                 ArrowPreference(
                     title = stringResource(R.string.conversation_title_settings_title),
@@ -984,25 +863,6 @@ private fun SwitchPref(
     )
 }
 
-private data class RequestCompactionSettingsValues(
-    val enabled: Boolean,
-    val interval: Int,
-    val target: RequestCompactionTarget?,
-)
-
-private fun readRequestCompactionSettings(preferences: SharedPreferences?): RequestCompactionSettingsValues =
-    RequestCompactionSettingsValues(
-        enabled = runCatching {
-            preferences?.getBoolean(Prefs.Keys.AGENT_REQUEST_COMPACTION_ENABLED, false) ?: false
-        }.getOrDefault(false),
-        interval = if (preferences == null) {
-            Prefs.DEFAULT_REQUEST_COMPACTION_INTERVAL
-        } else {
-            Prefs.requestCompactionInterval(preferences)
-        },
-        target = Prefs.requestCompactionTarget(preferences),
-    )
-
 private fun putBooleanSync(
     prefs: SharedPreferences,
     key: String,
@@ -1044,6 +904,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.ModelProviders,
     is AppRoute.ModelProviderDetail,
     is AppRoute.ModelProviderNew,
+    is AppRoute.ModelEditor,
     AppRoute.CommunityCatalog,
     is AppRoute.CommunityCatalogProvider,
     -> AppRoute.ModelProviders

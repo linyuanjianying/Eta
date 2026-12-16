@@ -3,7 +3,6 @@ package io.github.mangi.eta.agent.model
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
-import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import java.util.concurrent.CancellationException
 import io.github.mangi.eta.agent.runtime.AgentRunController
@@ -42,8 +41,6 @@ internal class AgentContextSession(
         }
     }
     private var committedSnapshot: AgentContextSnapshot? = null
-    // 次数压缩是尽力而为；失败不清零，仅等待新的成功 CHAT 响应后再尝试。
-    private var lastFailedRequestCount: Int? = null
 
     fun snapshot(): AgentContextSnapshot? = committedSnapshot
 
@@ -87,18 +84,9 @@ internal class AgentContextSession(
         }
         val tokenTriggered = config.autoCompactionEnabled && contextWindow != null && before != null &&
             before >= contextWindow * TRIGGER_RATIO
-        val requestCount = if (config.requestCompactionEnabled) {
-            AgentRequestCompactionPolicy.completedRequests(messages, systemCount)
-        } else 0
-        val interval = config.requestCompactionInterval.takeIf { it > 0 }
-            ?: Prefs.DEFAULT_REQUEST_COMPACTION_INTERVAL
-        val requestTriggered = config.requestCompactionEnabled && requestCount >= interval &&
-            (lastFailedRequestCount?.let { requestCount > it } ?: true)
-        if (!force && !tokenTriggered && !requestTriggered) {
+        if (!force && !tokenTriggered) {
             try {
                 publishSnapshot()
-                // 同一份历史刚尝试失败时不重复摘要；终态仍携带未经替换的完整上下文。
-                if (final && lastFailedRequestCount != null) committedSnapshot = createSnapshot(messages)
             } catch (failure: Exception) {
                 rethrowCancellation(failure)
                 if (!final) throw failure
@@ -145,7 +133,6 @@ internal class AgentContextSession(
             messages.clear()
             messages.addAll(candidate)
             inputTokens = null
-            lastFailedRequestCount = null
             onEvent(
                 AgentEvent.ContextCompaction(
                     operationId = operation,
@@ -167,10 +154,7 @@ internal class AgentContextSession(
                     reasonCode = (failure as? AgentModelFailure)?.code ?: "CONTEXT_SUMMARY_FAILED",
                 ),
             )
-            if (!force && !tokenTriggered) {
-                lastFailedRequestCount = requestCount
-                if (!final) return
-            } else if (!final) throw failure
+            if (!final) throw failure
             // 已完成的回答仍成功交付；完整快照随终态 outbox 保存，不依赖先前检查点写入成功。
             committedSnapshot = createSnapshot(messages)
         }

@@ -14,6 +14,7 @@ data class Model(
     val contextWindow: Int? = null,
     val contextWindowOverride: Int? = null,
     val maxOutputTokens: Int? = null,
+    val maxOutputTokensOverride: Int? = null,
     val inputModalities: List<String> = listOf(TEXT_MODALITY),
     val outputModalities: List<String> = listOf(TEXT_MODALITY),
     val attachment: Boolean? = null,
@@ -30,12 +31,13 @@ data class Model(
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBody: List<CustomBody> = emptyList(),
     val source: ModelSource = ModelSource.MANUAL,
-    val createdAt: Long = System.currentTimeMillis(),
-    // Explicit local opt-in; never inferred from the provider or model name.
-    val responsesTurnLimitEnabled: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
 ) {
     val effectiveContextWindow: Int?
         get() = contextWindowOverride ?: contextWindow
+
+    val effectiveMaxOutputTokens: Int?
+        get() = maxOutputTokensOverride ?: maxOutputTokens
 
     val effectiveReasoning: Boolean?
         get() = reasoningOverride ?: reasoning

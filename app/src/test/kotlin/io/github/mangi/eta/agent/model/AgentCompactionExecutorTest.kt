@@ -27,7 +27,7 @@ class AgentCompactionExecutorTest {
         providerId = "chat-provider", providerName = "Chat Provider",
         baseUrl = "https://chat.invalid", apiKey = "CHAT_CREDENTIAL",
         model = "chat-model", modelDisplayName = "Chat Model", systemPrompt = "PRIVATE_MAIN_PREFIX",
-        contextWindow = 10_000, autoCompactionEnabled = false, requestCompactionEnabled = false,
+        contextWindow = 10_000, autoCompactionEnabled = false,
         browserTools = false, deviceDirectTools = false,
     )
     private val summaryConfig = chatConfig.copy(
@@ -37,8 +37,7 @@ class AgentCompactionExecutorTest {
         openAiEndpointMode = OpenAiEndpointMode.RESPONSES,
         hostedWebSearchEnabled = true,
         // These settings belong to the summary executor, not the main run's trigger policy.
-        contextWindow = 1, autoCompactionEnabled = true, requestCompactionEnabled = true,
-        requestCompactionInterval = 1,
+        contextWindow = 1, autoCompactionEnabled = true,
     )
     private val noTools = AgentModelClient.ToolExecutor { error("Unexpected tool execution") }
 
@@ -86,66 +85,62 @@ class AgentCompactionExecutorTest {
     }
 
     @Test
-    fun tokenAndRequestTriggersUseBWithoutReplacingAModelWindowOrUsage() {
-        for (tokenTriggered in listOf(true, false)) {
-            val config = chatConfig.copy(
-                autoCompactionEnabled = tokenTriggered,
-                requestCompactionEnabled = !tokenTriggered,
-                requestCompactionInterval = 3,
-            )
-            val calls = mutableListOf<String>()
-            val events = mutableListOf<AgentEvent>()
-            var chatRounds = 0
-            var resolutions = 0
-            val firstInput = if (tokenTriggered) 8500 else 1000
-            val main = provider { request, emit ->
-                calls += "A:${request.purpose}"
-                assertSame(config, request.config)
-                assertEquals(10_000, request.config.knownContextWindow)
-                assertEquals("main-session", request.sessionId)
-                assertTrue(request.messages.toString().contains("PRIVATE_MAIN_PREFIX"))
-                assertTrue(request.messages.toString().contains("当前请求"))
-                if (++chatRounds == 1) {
-                    emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = firstInput, outputTokens = 7)))
-                    toolResponse()
-                } else {
-                    assertTrue(request.messages.toString().contains("已归档历史与工具结果"))
-                    emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 1000, outputTokens = 11)))
-                    response("全部完成。")
-                }
+    fun tokenTriggerUsesBWithoutReplacingAModelWindowOrUsage() {
+        val config = chatConfig.copy(
+            autoCompactionEnabled = true,
+        )
+        val calls = mutableListOf<String>()
+        val events = mutableListOf<AgentEvent>()
+        var chatRounds = 0
+        var resolutions = 0
+        val firstInput = 8500
+        val main = provider { request, emit ->
+            calls += "A:${request.purpose}"
+            assertSame(config, request.config)
+            assertEquals(10_000, request.config.knownContextWindow)
+            assertEquals("main-session", request.sessionId)
+            assertTrue(request.messages.toString().contains("PRIVATE_MAIN_PREFIX"))
+            assertTrue(request.messages.toString().contains("当前请求"))
+            if (++chatRounds == 1) {
+                emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = firstInput, outputTokens = 7)))
+                toolResponse()
+            } else {
+                assertTrue(request.messages.toString().contains("已归档历史与工具结果"))
+                emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 1000, outputTokens = 11)))
+                response("全部完成。")
             }
-            val summary = provider { request, emit ->
-                calls += "B:${request.purpose}"
-                assertIsolated(request)
-                emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 900_000, outputTokens = 23)))
-                response("已归档历史与工具结果。")
-            }
-            val result = AgentModelClient.complete(
-                config, "当前请求", AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("实际工具结果") },
-                history = history(), provider = main, sessionId = "main-session",
-                compactionExecutor = {
-                    resolutions++
-                    AgentCompactionExecutor(summaryConfig, summary)
-                },
-                onEvent = events::add,
-            )
-
-            assertEquals(listOf("A:CHAT", "B:COMPACTION", "A:CHAT"), calls)
-            assertEquals(1, resolutions)
-            assertEquals("全部完成。", result.content)
-            assertTrue(result.transcript.none { it.contextSummary })
-            val chatUsage = events.filterIsInstance<AgentEvent.UsageReceived>().last().usage
-            assertEquals(firstInput + 1000, chatUsage.inputTokens)
-            assertEquals(18, chatUsage.outputTokens)
-            assertEquals(2, chatUsage.stepCount)
-            assertEquals(AgentTokenUsage.REQUEST_KIND_CHAT, chatUsage.requestKind)
-            val summaryUsage = events.filterIsInstance<AgentEvent.ContextCompaction>()
-                .single { it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED }.usage!!
-            assertEquals(900_000, summaryUsage.inputTokens)
-            assertEquals(23, summaryUsage.outputTokens)
-            assertEquals(1, summaryUsage.stepCount)
-            assertEquals(AgentTokenUsage.REQUEST_KIND_COMPACTION, summaryUsage.requestKind)
         }
+        val summary = provider { request, emit ->
+            calls += "B:${request.purpose}"
+            assertIsolated(request)
+            emit(ProviderEvent.Usage(AgentTokenUsage(inputTokens = 900_000, outputTokens = 23)))
+            response("已归档历史与工具结果。")
+        }
+        val result = AgentModelClient.complete(
+            config, "当前请求", AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("实际工具结果") },
+            history = history(), provider = main, sessionId = "main-session",
+            compactionExecutor = {
+                resolutions++
+                AgentCompactionExecutor(summaryConfig, summary)
+            },
+            onEvent = events::add,
+        )
+
+        assertEquals(listOf("A:CHAT", "B:COMPACTION", "A:CHAT"), calls)
+        assertEquals(1, resolutions)
+        assertEquals("全部完成。", result.content)
+        assertTrue(result.transcript.none { it.contextSummary })
+        val chatUsage = events.filterIsInstance<AgentEvent.UsageReceived>().last().usage
+        assertEquals(firstInput + 1000, chatUsage.inputTokens)
+        assertEquals(18, chatUsage.outputTokens)
+        assertEquals(2, chatUsage.stepCount)
+        assertEquals(AgentTokenUsage.REQUEST_KIND_CHAT, chatUsage.requestKind)
+        val summaryUsage = events.filterIsInstance<AgentEvent.ContextCompaction>()
+            .single { it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED }.usage!!
+        assertEquals(900_000, summaryUsage.inputTokens)
+        assertEquals(23, summaryUsage.outputTokens)
+        assertEquals(1, summaryUsage.stepCount)
+        assertEquals(AgentTokenUsage.REQUEST_KIND_COMPACTION, summaryUsage.requestKind)
     }
 
     @Test
@@ -271,16 +266,15 @@ class AgentCompactionExecutorTest {
     }
 
     @Test
-    fun resolverFailuresRetainTheExistingStrictSoftAndFinalFailureMatrix() {
-        for (trigger in listOf("manual", "token", "request")) for (final in listOf(false, true)) {
+    fun resolverFailuresRetainTheExistingStrictAndFinalFailureMatrix() {
+        for (trigger in listOf("manual", "token")) for (final in listOf(false, true)) {
             val original = messages()
             val before = original.toString()
             val events = mutableListOf<AgentEvent>()
             var resolutions = 0
             val failure = AgentModelFailure("CONTEXT_COMPACTION_MODEL_UNAVAILABLE", false, "Missing selected model")
             val session = AgentContextSession(
-                config = chatConfig.copy(autoCompactionEnabled = trigger == "token", requestCompactionEnabled = true,
-                    requestCompactionInterval = 2),
+                config = chatConfig.copy(autoCompactionEnabled = trigger == "token"),
                 messages = original, systemCount = 1, operationId = "operation",
                 provider = provider { _, _ -> error("Must not fall back to CHAT") },
                 runController = AgentRunController(),
@@ -288,7 +282,7 @@ class AgentCompactionExecutorTest {
                 compactionExecutor = { resolutions++; throw failure },
             )
             if (trigger == "token") session.observeInputTokens(8500)
-            if (trigger != "request" && !final) {
+            if (!final) {
                 assertSame(failure, assertThrows(AgentModelFailure::class.java) {
                     session.compact(force = trigger == "manual", final = final)
                 })
@@ -300,10 +294,6 @@ class AgentCompactionExecutorTest {
             assertEquals(listOf("started", "failed"), events.filterIsInstance<AgentEvent.ContextCompaction>().map { it.phase })
             if (final) assertEquals(AgentConversationCodec.transcript(original, 1), session.snapshot()!!.messages)
             else assertNull(session.snapshot())
-            if (trigger == "request") {
-                session.compact(final = final)
-                assertEquals("An unchanged failed request count must not resolve/retry again", 1, resolutions)
-            }
         }
     }
 
@@ -344,7 +334,7 @@ class AgentCompactionExecutorTest {
     }
 
     @Test
-    fun customAndResolverCancellationPropagateEvenForFinalCountOnlyCompaction() {
+    fun customAndResolverCancellationPropagateEvenForFinalManualCompaction() {
         for (failureKind in listOf("controller", "cancellation", "interrupted", "resolver")) {
             for (final in listOf(false, true)) {
                 val original = messages()
@@ -359,7 +349,7 @@ class AgentCompactionExecutorTest {
                     }
                 }
                 val session = AgentContextSession(
-                    chatConfig.copy(requestCompactionEnabled = true, requestCompactionInterval = 2),
+                    chatConfig,
                     original, 1, "operation", provider { _, _ -> error("Must not fall back") },
                     controller, {}, { fail("Cancellation must not commit") },
                     compactionExecutor = {
@@ -373,7 +363,7 @@ class AgentCompactionExecutorTest {
                         "interrupted" -> InterruptedException::class.java
                         else -> CancellationException::class.java
                     }
-                    assertThrows(expected) { session.compact(final = final) }
+                    assertThrows(expected) { session.compact(force = true, final = final) }
                     assertEquals(before, original.toString())
                     assertNull(session.snapshot())
                     if (failureKind == "interrupted") assertTrue(Thread.currentThread().isInterrupted)

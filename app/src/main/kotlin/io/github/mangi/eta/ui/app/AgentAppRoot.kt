@@ -76,6 +76,7 @@ import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.pane.rememberConversationPaneState
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.DualPaneDividerWidth
 import io.github.mangi.eta.ui.layout.DualPaneMinWidth
@@ -100,6 +101,7 @@ import io.github.mangi.eta.ui.screens.providers.CommunityCatalogProviderScreen
 import io.github.mangi.eta.ui.screens.providers.CommunityCatalogScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderDetailScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
+import io.github.mangi.eta.ui.screens.providers.ProviderModelEditScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -347,7 +349,7 @@ fun AgentAppRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var conversationPaneOpen by rememberSaveable { mutableStateOf(false) }
+    val conversationPaneController = rememberConversationPaneState()
     var dockedPaneExpanded by rememberSaveable { mutableStateOf(true) }
     var conversationRenameTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var conversationDeleteTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
@@ -395,11 +397,21 @@ fun AgentAppRoot(
         RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
     }
 
+    fun closeConversationPane(animate: Boolean = false) {
+        uiScope.launch {
+            if (animate && !isHomeDockedMode) {
+                conversationPaneController.close()
+            } else {
+                conversationPaneController.snapTo(false)
+            }
+        }
+    }
+
     LaunchedEffect(requestedArchivedConversation) {
         val request = requestedArchivedConversation ?: return@LaunchedEffect
         // 外部入口的结果要先导入归档才有会话；找不到时停在当前界面，不切到无关的会话。
         if (agentState.openArchivedConversation(request.source, request.conversationKey)) {
-            conversationPaneOpen = false
+            closeConversationPane(animate = false)
             settingsDetailStack.clear()
             navigator.popToHome()
         }
@@ -408,7 +420,7 @@ fun AgentAppRoot(
 
     LaunchedEffect(requestedScheduledTaskId) {
         val taskId = requestedScheduledTaskId ?: return@LaunchedEffect
-        conversationPaneOpen = false
+        closeConversationPane(animate = false)
         if (isSettingsDualPane && backStack.lastOrNull() == AppRoute.Settings) {
             suppressDetailTransition = false
             detailNavigator.push(AppRoute.ScheduledTaskDetail(taskId))
@@ -423,7 +435,7 @@ fun AgentAppRoot(
         val conversationKey = assistantConversationKey ?: return@LaunchedEffect
         val opened = agentState.openAssistantConversation(conversationKey)
         if (opened) {
-            conversationPaneOpen = false
+            closeConversationPane(animate = false)
             settingsDetailStack.clear()
             // 接管落到主聊天舞台：与主界面同一页面、同一侧边对话列表，不再开独立对话页。
             navigator.popToHome()
@@ -434,7 +446,7 @@ fun AgentAppRoot(
     LaunchedEffect(sharedContent) {
         val request = sharedContent ?: return@LaunchedEffect
         focusManager.clearFocus()
-        conversationPaneOpen = false
+        closeConversationPane(animate = false)
         settingsDetailStack.clear()
         if (backStack.lastOrNull() != AppRoute.Home) {
             navigator.popToHome()
@@ -444,15 +456,11 @@ fun AgentAppRoot(
         onSharedContentAccepted()
     }
 
-    fun pushRoute(
-        route: AppRoute,
-        restoreConversationPaneOnBack: Boolean = conversationPaneOpen,
-    ) {
+    fun pushRoute(route: AppRoute) {
         suppressNavTransition = false
         if (route == AppRoute.Settings && AppRoute.Settings !in backStack) {
             settingsDetailStack.clear()
         }
-        conversationPaneOpen = restoreConversationPaneOnBack
         navigator.push(route)
     }
 
@@ -472,11 +480,12 @@ fun AgentAppRoot(
     }
 
     fun selectConversation(conversationId: String) {
+        val onHome = backStack.lastOrNull() == AppRoute.Home
         focusManager.clearFocus()
         agentState.selectConversation(conversationId)
         settingsDetailStack.clear()
         navigator.popToHome()
-        conversationPaneOpen = false
+        closeConversationPane(animate = onHome)
     }
 
     LaunchedEffect(requestedConversationId) {
@@ -486,11 +495,12 @@ fun AgentAppRoot(
     }
 
     fun createConversation(projectId: String? = null) {
+        val onHome = backStack.lastOrNull() == AppRoute.Home
         focusManager.clearFocus()
         agentState.createConversation(projectId = projectId)
         settingsDetailStack.clear()
         navigator.popToHome()
-        conversationPaneOpen = false
+        closeConversationPane(animate = onHome)
     }
 
     fun removeConversationFromProject(conversation: ConversationSummaryUi) {
@@ -525,10 +535,8 @@ fun AgentAppRoot(
             currentRoute = route,
             isCurrentRoute = backStack.lastOrNull() == route,
             conversationPaneState = agentState.conversationPaneState,
-            isConversationPaneOpen = conversationPaneOpen,
+            conversationPaneController = conversationPaneController,
             onBack = { popRoute() },
-            onOpenConversationPane = { conversationPaneOpen = true },
-            onDismissConversationPane = { conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
             onNewConversation = { createConversation() },
             onOpenTerminal = { openTerminal(currentProject) },
@@ -598,10 +606,7 @@ fun AgentAppRoot(
                     )
                 }
             },
-            onOpenTools = { pushRoute(AppRoute.Tools) },
-            onOpenSkills = { pushRoute(AppRoute.Skills) },
             onOpenScheduledTasks = { pushRoute(AppRoute.ScheduledTasks) },
-            onOpenCharacters = { pushRoute(AppRoute.Characters) },
             onOpenPermissions = { pushRoute(AppRoute.Permissions) },
             onOpenSettings = { pushRoute(AppRoute.Settings) },
             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
@@ -732,7 +737,7 @@ fun AgentAppRoot(
             ) { binding, greeting ->
                 if (currentRoute() == route) {
                     agentState.startCharacterConversation(binding, greeting)
-                    conversationPaneOpen = false
+                    closeConversationPane(animate = false)
                     settingsDetailStack.clear()
                     navigator.popToHome()
                     // 开始新故事直接呈现首页；重置导航呈现态，避免多层退栈扫过角色列表。
@@ -1062,7 +1067,7 @@ fun AgentAppRoot(
                         )
                         if (opened) {
                             focusManager.clearFocus()
-                            conversationPaneOpen = false
+                            closeConversationPane(animate = false)
                             settingsDetailStack.clear()
                             navigator.popToHome()
                             navigationResetKey++
@@ -1095,12 +1100,21 @@ fun AgentAppRoot(
         secondaryEntry<AppRoute.ModelProviderDetail>(swipeDismiss, showTopBarBackButton) { route ->
             ModelProviderDetailScreen(
                 providerId = route.providerId,
+                onNavigate = onPush,
                 onBack = onPop,
             )
         }
         secondaryEntry<AppRoute.ModelProviderNew>(swipeDismiss, showTopBarBackButton) { route ->
             ModelProviderDetailScreen(
                 newType = route.providerType,
+                onNavigate = onPush,
+                onBack = onPop,
+            )
+        }
+        secondaryEntry<AppRoute.ModelEditor>(swipeDismiss, showTopBarBackButton) { route ->
+            ProviderModelEditScreen(
+                providerId = route.providerId,
+                modelId = route.modelId,
                 onBack = onPop,
             )
         }
@@ -1213,7 +1227,14 @@ fun AgentAppRoot(
                                     isLoadingConversation = agentState.isLoadingConversation,
                                     conversationLoadFailed = agentState.conversationLoadFailed,
                                     historyLoadState = agentState.historyLoadState,
-                                    isDrawerOpen = !isHomeDockedMode && conversationPaneOpen,
+                                    isDrawerOpen = !isHomeDockedMode &&
+                                        (conversationPaneController.isOpen || conversationPaneController.isRevealed),
+                                    onBrowserCompanionVisibilityChanged = { visible ->
+                                        // 840–1180dp 宽屏打开伴随浏览器时自动礼让折叠左侧会话栏，避免三栏过度挤压聊天区。
+                                        if (visible && isHomeDockedMode && windowWidthDp < 1180.dp) {
+                                            dockedPaneExpanded = false
+                                        }
+                                    },
                                     emptyContent = activeProject?.let { project ->
                                         { emptyModifier ->
                                             ProjectEmptyChatState(
@@ -1664,7 +1685,7 @@ fun AgentAppRoot(
                         if (request.openAfterCreate) {
                             settingsDetailStack.clear()
                             navigator.popToHome()
-                            conversationPaneOpen = false
+                            closeConversationPane(animate = false)
                         }
                         if (request.moveConversationIdsAfterCreate.isNotEmpty()) {
                             Toast.makeText(
@@ -1907,5 +1928,6 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.McpServerCalls,
     is AppRoute.ModelProviderDetail,
     is AppRoute.ModelProviderNew,
+    is AppRoute.ModelEditor,
     -> true
 }

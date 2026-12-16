@@ -24,6 +24,7 @@ class ProviderComponentsTest {
     fun providerDraftSaverPreservesUnsavedConfiguration() {
         val draft = ProviderConfigDraft(
             headers = listOf(ProviderHeaderDraft(header = io.github.mangi.eta.data.model.CustomHeader("User-Agent", "test-client"))),
+            customBodyJson = """{"temperature": 0.5}""",
             name = "临时提供商",
             baseUrl = "https://api.example.com/v1",
             apiKey = "temporary-key",
@@ -40,6 +41,28 @@ class ProviderComponentsTest {
         }
 
         assertEquals(draft, ProviderConfigDraftSaver.restore(requireNotNull(saved)))
+    }
+
+    @Test
+    fun providerDraftRoundTripsAndClearsCustomBody() {
+        val provider = CustomProviderSetting(
+            id = "custom-body-provider",
+            name = "自定义中转",
+            baseUrl = "https://relay.example.test/v1",
+            apiKey = "test-key",
+        )
+        val draft = ProviderConfigDraft.from(provider).copy(
+            customBodyJson = """{"thinking":{"type":"enabled"},"temperature":0.4}""",
+        )
+
+        val updated = draft.toProvider(provider)
+        assertEquals(listOf("thinking", "temperature"), updated.customBody.map { it.key })
+
+        val reloaded = ProviderConfigDraft.from(updated)
+        assertEquals(updated.customBody, reloaded.toProvider(updated).customBody)
+
+        val cleared = reloaded.copy(customBodyJson = "   ").toProvider(updated)
+        assertTrue(cleared.customBody.isEmpty())
     }
 
     @Test
@@ -125,11 +148,6 @@ class ProviderComponentsTest {
         assertEquals(null, contextWindowInputError(" 256000 "))
         assertEquals("Context window must be a positive integer", contextWindowInputError("0"))
         assertEquals("Context window must be a positive integer", contextWindowInputError("999999999999"))
-        // An existing unknown window can stay unknown while only compatibility is changed.
-        assertEquals(null, contextWindowInputError("", allowUnknown = true))
-        assertEquals(null, contextWindowInputError("   ", allowUnknown = true))
-        assertEquals("Context window must be a positive integer", contextWindowInputError("0", allowUnknown = true))
-        assertEquals("Context window must be a positive integer", contextWindowInputError("999999999999", allowUnknown = true))
     }
 
     @Test

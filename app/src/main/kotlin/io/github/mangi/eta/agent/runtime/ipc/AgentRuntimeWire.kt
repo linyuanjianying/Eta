@@ -131,12 +131,9 @@ internal object AgentRuntimeWire {
     private const val KEY_SUPPORTS_TEMPERATURE = "supports_temperature"
     private const val KEY_REASONING_REPLAY_FIELD = "reasoning_replay_field"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
-    private const val KEY_REQUEST_COMPACTION_ENABLED = "request_compaction_enabled"
-    private const val KEY_REQUEST_COMPACTION_INTERVAL = "request_compaction_interval"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
     private const val KEY_ANTHROPIC_VERSION = "anthropic_version"
     private const val KEY_OPENAI_ENDPOINT_MODE = "openai_endpoint_mode"
-    private const val KEY_RESPONSES_TURN_LIMIT_MODEL_IDS = "responses_turn_limit_model_ids"
     private const val KEY_GEMINI_ENDPOINT_MODE = "gemini_endpoint_mode"
     private const val KEY_VERTEX_PROJECT = "vertex_project"
     private const val KEY_VERTEX_LOCATION = "vertex_location"
@@ -367,12 +364,9 @@ internal object AgentRuntimeWire {
         request.config.supportsTemperature?.let { putBoolean(KEY_SUPPORTS_TEMPERATURE, it) }
         request.config.reasoningReplayField?.let { putString(KEY_REASONING_REPLAY_FIELD, it) }
         putBoolean(KEY_AUTO_COMPACTION_ENABLED, request.config.autoCompactionEnabled)
-        putBoolean(KEY_REQUEST_COMPACTION_ENABLED, request.config.requestCompactionEnabled)
-        putInt(KEY_REQUEST_COMPACTION_INTERVAL, request.config.requestCompactionInterval)
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
         putString(KEY_ANTHROPIC_VERSION, request.config.anthropicVersion)
         putString(KEY_OPENAI_ENDPOINT_MODE, request.config.openAiEndpointMode)
-        putStringArrayList(KEY_RESPONSES_TURN_LIMIT_MODEL_IDS, ArrayList(request.config.responsesTurnLimitModelIds))
         putString(KEY_GEMINI_ENDPOINT_MODE, request.config.geminiEndpointMode)
         putString(KEY_VERTEX_PROJECT, request.config.vertexProject)
         putString(KEY_VERTEX_LOCATION, request.config.vertexLocation)
@@ -520,17 +514,11 @@ internal object AgentRuntimeWire {
                     KEY_AUTO_COMPACTION_ENABLED,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
                 ),
-                requestCompactionEnabled = bundle.getBoolean(KEY_REQUEST_COMPACTION_ENABLED, false),
-                requestCompactionInterval = bundle.getInt(
-                    KEY_REQUEST_COMPACTION_INTERVAL,
-                    Prefs.DEFAULT_REQUEST_COMPACTION_INTERVAL,
-                ).takeIf { it > 0 } ?: Prefs.DEFAULT_REQUEST_COMPACTION_INTERVAL,
                 systemPrompt = if (readText) AgentWireText.read(bundle, KEY_SYSTEM_PROMPT).orEmpty() else "",
                 anthropicVersion = bundle.getString(KEY_ANTHROPIC_VERSION).orEmpty()
                     .ifBlank { io.github.mangi.eta.data.model.AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION },
                 openAiEndpointMode = bundle.getString(KEY_OPENAI_ENDPOINT_MODE).orEmpty()
                     .ifBlank { io.github.mangi.eta.data.model.OpenAiEndpointMode.CHAT_COMPLETIONS },
-                responsesTurnLimitModelIds = bundle.getStringArrayList(KEY_RESPONSES_TURN_LIMIT_MODEL_IDS)?.toList().orEmpty(),
                 geminiEndpointMode = io.github.mangi.eta.data.model.GeminiEndpointMode.normalize(
                     bundle.getString(KEY_GEMINI_ENDPOINT_MODE),
                 ),

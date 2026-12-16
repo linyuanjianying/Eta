@@ -32,31 +32,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ProviderRepositoryTest {
-    @Test
-    fun modelResponsesTurnLimitOptInPersistsAcrossSaveReopenAndDisable() = runBlocking {
-        val selected = Model(id = "xingchi-local", modelId = "xingchi-standalone", displayName = "xingchi")
-        val sibling = Model(id = "sibling-local", modelId = "gpt-6.1-sol", displayName = "Other", sortOrder = 1)
-        val provider = ProviderRepository.addProvider(OpenAiCompatibleProviderSetting(
-            id = "magpie-local", name = "Magpie", baseUrl = "https://example.invalid/v1",
-            endpointMode = io.github.mangi.eta.data.model.OpenAiEndpointMode.RESPONSES,
-            models = listOf(selected, sibling),
-        ))
-        ModelRepository.saveModel(provider.id, selected.copy(responsesTurnLimitEnabled = true))
-        EtaDatabase.closeForTests()
-        val restored = requireNotNull(ProviderRepository.providerById(provider.id))
-        assertEquals(listOf(true, false), restored.models.map { it.responsesTurnLimitEnabled })
-        assertEquals(listOf(selected.modelId), RuntimeConfigRepository.buildRuntimeConfig(restored, restored.models.first()).responsesTurnLimitModelIds)
-        val storedEntities = requireNotNull(EtaDatabase.get(context).providerDao().providerById(provider.id)).models
-        for (entity in storedEntities) {
-            assertEquals(entity, kotlinx.serialization.json.Json.decodeFromString<io.github.mangi.eta.data.db.ProviderModelEntity>(
-                kotlinx.serialization.json.Json.encodeToString(entity),
-            ))
-        }
-        ModelRepository.saveModel(provider.id, restored.models.first().copy(responsesTurnLimitEnabled = false))
-        EtaDatabase.closeForTests()
-        assertEquals(listOf(false, false), ProviderRepository.providerById(provider.id)?.models?.map { it.responsesTurnLimitEnabled })
-    }
-
     private lateinit var context: Context
 
     @Before

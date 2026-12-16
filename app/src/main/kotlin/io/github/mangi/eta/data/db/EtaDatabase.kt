@@ -30,7 +30,7 @@ import androidx.room.migration.Migration
         ProjectEntity::class,
         SubagentSessionEntity::class,
     ],
-    version = 37,
+    version = 38,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -87,6 +87,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_34_35,
                         MIGRATION_35_36,
                         MIGRATION_36_37,
+                        MIGRATION_37_38,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -316,9 +317,15 @@ internal abstract class EtaDatabase : RoomDatabase() {
             createSubagentCleanup(database)
         }
 
-        // 本地 v31/v32 与上游同号，分别添加了压缩模型和 Responses 开关。
-        // 先走完上游迁移，再按实际列补齐两条分支，保留已有值。Room 在整条迁移链结束后校验。
         internal val MIGRATION_36_37 = Migration(36, 37) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
+        }
+
+        // 本地与上游的 v31、v32、v37 结构不同，按实际列补齐，保留已有设置与历史。
+        internal val MIGRATION_37_38 = Migration(37, 38) { database ->
+            if (!hasColumn(database, "provider_models", "max_output_tokens_override")) {
+                MIGRATION_36_37.migrate(database)
+            }
             if (!hasColumn(database, "conversation_messages", "sources_json")) {
                 MIGRATION_30_31.migrate(database)
             }
@@ -328,10 +335,8 @@ internal abstract class EtaDatabase : RoomDatabase() {
             if (!hasColumn(database, "conversation_messages", "compaction_model_json")) {
                 database.execSQL("ALTER TABLE conversation_messages ADD COLUMN compaction_model_json TEXT")
             }
-            if (!hasColumn(database, "provider_models", "responses_turn_limit_enabled")) {
-                database.execSQL(
-                    "ALTER TABLE provider_models ADD COLUMN responses_turn_limit_enabled INTEGER NOT NULL DEFAULT 0"
-                )
+            if (hasColumn(database, "provider_models", "responses_turn_limit_enabled")) {
+                database.execSQL("ALTER TABLE provider_models DROP COLUMN responses_turn_limit_enabled")
             }
         }
 

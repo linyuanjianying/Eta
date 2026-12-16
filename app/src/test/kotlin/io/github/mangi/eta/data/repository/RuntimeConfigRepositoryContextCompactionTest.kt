@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.config.Prefs
-import io.github.mangi.eta.config.RequestCompactionTarget
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
@@ -153,7 +152,7 @@ class RuntimeConfigRepositoryContextCompactionTest {
             terminalTools = true, browserTools = true, deviceDirectTools = true,
             deviceSensitiveReadTools = true, deviceSensitiveActionTools = true, subagentTools = true,
             hostedWebSearchEnabled = true,
-            autoCompactionEnabled = true, requestCompactionEnabled = true, requestCompactionInterval = 17,
+            autoCompactionEnabled = true,
             thinkingEnabled = true, reasoningEffort = ReasoningEffort.DEFAULT,
             reasoningCapabilities = ModelReasoningCapabilities(
                 supportedEfforts = listOf(ReasoningEffort.LOW, ReasoningEffort.HIGH), mandatory = true,
@@ -170,7 +169,7 @@ class RuntimeConfigRepositoryContextCompactionTest {
             terminalTools = true, browserTools = true, deviceDirectTools = true,
             deviceSensitiveReadTools = true, deviceSensitiveActionTools = true, subagentTools = true,
             hostedWebSearchEnabled = true,
-            autoCompactionEnabled = true, requestCompactionEnabled = true,
+            autoCompactionEnabled = true,
         ))
     }
 
@@ -216,7 +215,6 @@ class RuntimeConfigRepositoryContextCompactionTest {
                 deviceSensitiveActionTools = base.deviceSensitiveActionTools,
                 subagentTools = base.subagentTools, hostedWebSearchEnabled = base.hostedWebSearchEnabled,
                 autoCompactionEnabled = base.autoCompactionEnabled,
-                requestCompactionEnabled = base.requestCompactionEnabled,
             ))
             assertEquals(123_456, summary.contextWindow)
             assertEquals(ReasoningEffort.DEFAULT, summary.effectiveReasoningEffort)
@@ -249,7 +247,6 @@ class RuntimeConfigRepositoryContextCompactionTest {
         assertFalse(config.subagentTools)
         assertFalse(config.hostedWebSearchEnabled)
         assertFalse(config.autoCompactionEnabled)
-        assertFalse(config.requestCompactionEnabled)
     }
 }
 
@@ -296,13 +293,11 @@ class RuntimeConfigRepositoryContextCompactionIntegrationTest {
     }
 
     @Test
-    fun selectedConfigIsSummaryOnlyAndDoesNotRepairOrChangeMainSelectionOrCountTarget() = runBlocking {
+    fun selectedConfigIsSummaryOnlyAndDoesNotRepairOrChangeMainSelection() = runBlocking {
         ProviderRepository.addProvider(provider)
         SettingsDataStore.setSelection("stale-main-provider", "stale-main-model")
         val execution = ContextCompactionSettings(providerId = provider.id, modelId = model.id)
         SettingsDataStore.setContextCompactionSettings(execution)
-        val countTarget = RequestCompactionTarget(providerId = "different-count-provider", modelId = "count-api-model")
-        assertTrue(Prefs.setRequestCompactionSettings(true, 7, target = countTarget))
         val before = SettingsDataStore.settings()
         val prefsBefore = preferences.all.toMap()
         val providersBefore = ProviderRepository.allProviders()
@@ -315,23 +310,16 @@ class RuntimeConfigRepositoryContextCompactionIntegrationTest {
         assertFalse(config.deviceDirectTools)
         assertFalse(config.subagentTools)
         assertFalse(config.autoCompactionEnabled)
-        assertFalse(config.requestCompactionEnabled)
-        assertEquals(7, config.requestCompactionInterval)
         assertEquals(before, SettingsDataStore.settings())
         assertEquals(prefsBefore, preferences.all)
         assertEquals(providersBefore, ProviderRepository.allProviders())
         assertEquals(execution, SettingsDataStore.contextCompactionSettings())
-        assertEquals(countTarget, Prefs.requestCompactionTarget())
-        assertTrue(Prefs.requestCompactionTargetMatches(countTarget.providerId, countTarget.modelId))
-        assertFalse(Prefs.requestCompactionTargetMatches(provider.id, model.modelId))
     }
 
     @Test
-    fun unavailableExecutionSelectionThrowsWithoutRepairingEitherSelectionOrCountTarget() = runBlocking {
+    fun unavailableExecutionSelectionThrowsWithoutRepairingEitherSelection() = runBlocking {
         ProviderRepository.addProvider(provider)
         SettingsDataStore.setSelection("stale-main-provider", "stale-main-model")
-        val countTarget = RequestCompactionTarget(providerId = provider.id, modelId = model.modelId)
-        assertTrue(Prefs.setRequestCompactionSettings(true, 3, target = countTarget))
         val before = SettingsDataStore.settings()
         val prefsBefore = preferences.all.toMap()
         for (execution in listOf(
@@ -352,8 +340,6 @@ class RuntimeConfigRepositoryContextCompactionIntegrationTest {
             assertEquals(before, SettingsDataStore.settings())
             assertEquals(execution, SettingsDataStore.contextCompactionSettings())
             assertEquals(prefsBefore, preferences.all)
-            assertEquals(countTarget, Prefs.requestCompactionTarget())
-            assertTrue(Prefs.requestCompactionTargetMatches(provider.id, model.modelId))
         }
     }
 

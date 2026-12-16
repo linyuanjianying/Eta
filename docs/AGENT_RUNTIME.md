@@ -106,7 +106,7 @@ OAuth 凭据由主进程的 `ProviderCredentialRepository` 管理，以 Android 
 
 Codex 与 Grok 订阅复用 Responses 编解码，使用扁平函数工具、`store: false` 与流式响应，显式请求 `reasoning.encrypted_content`，并在同一次 run 的后续轮次回传完整输出项。Codex 请求发送至 `https://chatgpt.com/backend-api/codex/responses`，工作区 Header 与 Bearer 从同一份令牌获取；刷新后不接受工作区变化，不支持的自定义参数在请求前明确拒绝。授权说明参见 [Codex 账号认证](https://developers.openai.com/codex/auth/)与 [xAI 身份认证](https://docs.x.ai/build/enterprise)。
 
-Grok 订阅固定使用 `https://cli-chat-proxy.grok.com/v1/responses`；目录、Runtime 和设置草稿共同读取 `ProviderConnectionProfile`，已有订阅配置中保存的旧协议不改变实际路由。目录与推理请求均携带 `ProviderRequestHeaders` 管理的兼容版本，推理请求的 `x-grok-model-override` 与正文模型保持一致，客户端身份保留 `User-Agent: Eta`。xAI API Key 连接仍使用用户配置的地址和协议，不附加订阅路由头。共享工具目录与执行合同保持原样。仅 Grok 订阅在发送副本中展开根部只有 `required` 的联合分支，使其携带外层对象字段和约束，保留 `oneOf` / `anyOf`；已有完整分支或包含引用的 schema 不做推测性改写。其他 Provider 不执行该投影，工具声明与缓存前缀保持原有生成方式。参数规则参见 [xAI 函数调用](https://docs.x.ai/developers/tools/function-calling#parameter-schema)。
+Grok 订阅固定使用 `https://cli-chat-proxy.grok.com/v1/responses`；目录、Runtime 和设置草稿共同读取 `ProviderConnectionProfile`，已有订阅配置中保存的旧协议不改变实际路由。目录与推理请求均携带 `ProviderRequestHeaders` 管理的兼容版本，推理请求的 `x-grok-model-override` 与正文模型保持一致，客户端身份保留 `User-Agent: Eta`。xAI API Key 连接仍使用用户配置的地址和协议，不附加订阅路由头。共享工具目录与执行合同保持原样；OpenAI 协议族（Chat Completions 与 Responses）统一在发送副本中将根部仅声明 `required` 的 `oneOf` / `anyOf` 简写分支等价展开为完整对象分支，兼容外部 MCP 工具和独立编译分支的上游网关；已有完整分支、普通对象 Schema 或包含引用的 Schema 保持原样。参数规则参见 [xAI 函数调用](https://docs.x.ai/developers/tools/function-calling#parameter-schema)。
 
 OpenAI 初始预设仅包含 GPT-6.1 Sol、GPT-6 Luna 和 GPT-6 Astra，用于尚未同步的连接。Codex 从 `/backend-api/codex/models` 拉取账号目录，查询参数 `client_version` 使用 Eta 的发行版本；解析远端 `slug`、`display_name`、可见性、输入模态、上下文窗口和推理档位，不用公共 API 预设补齐或筛选账号模型。Grok 从订阅代理拉取目录。登录成功后自动同步完整账号目录，模型页手动刷新使用同一路径；成功同步后以远端结果为准，失败保留已有配置。模型列表与默认选择由持久化配置驱动，登录状态不隐藏模型或切换到其他连接；未登录、凭据失效及额度不足在请求时报告。
 
@@ -126,7 +126,7 @@ OpenAI 请求按当前模型能力配置编码思考档位，不另行维护请�
 
 推理界面展示 Provider 返回的可见推理内容，不由 Eta 生成或补写。Responses 支持 `reasoning_summary_text.delta` 和 `reasoning_text.delta`；终态读取 reasoning item 的 `summary[]` 与 `content[].reasoning_text`，并兼容旧接口的单字段 `reasoning_text`。标准内容与旧字段同时存在时不重复追加，终态仍按 item 和内容块身份校准流式结果。Responses 只对精确命中官方目录且未被远端显式标记为 `reasoning:false` 的模型补齐推理能力，不会因 Endpoint 类型而假定所有模型支持推理。
 
-Chat Completions 消费 `reasoning_content`，并兼容 `reasoning`、`reasoning_text` 和 `reasoning_details` 中的可见文本或摘要；同一分片同时包含多种表示时只显示一次，并在同轮多步工具调用中按源回放结构化 `reasoning_details`（含 `reasoning.encrypted`）或原始推理字段。Anthropic 消费 `content_block_start` 中已有的文字及后续 `thinking_delta` / `text_delta`，思考签名和加密内容不作为文字展示。各协议共用 SSE 分帧，支持多行 `data:`、注释心跳和 UTF-8；正文、思考、工具的解释仍由各自 Provider 负责。Chat 在 `finish_reason` 到达时结束可见块，再接收用量与 `[DONE]`；Responses 和 Anthropic 收到各自终态事件后立即收尾，不等待连接关闭。缺少合法终态或 Anthropic 可见/工具块未闭合时返回未完成错误。
+Chat Completions 消费 `reasoning_content`，并兼容 `reasoning`、`reasoning_text`、`reasoning_details` 以及结构化 `delta.content` 数组中的 `thinking`/`text` 分片；同一分片同时包含多种表示时只显示一次，并在同轮多步工具调用中严格按同源观测到的线协议格式回放（`reasoning_details`、结构化思考内容块或原始推理字段）。跨模型切换或无运行期回放来源的持久历史不臆造 `reasoning_content`（仅 DeepSeek 启用思考时按其协议要求补空串）；Mistral 官方端点不附带 `stream_options` 并将出站 `tool_call_id` 归一化为 9 位字母数字。Anthropic 消费 `content_block_start` 中已有的文字及后续 `thinking_delta` / `text_delta`，思考签名和加密内容不作为文字展示。各协议共用 SSE 分帧，支持多行 `data:`、注释心跳和 UTF-8；正文、思考、工具的解释仍由各自 Provider 负责。Chat 在 `finish_reason` 到达时结束可见块，再接收用量与 `[DONE]`；Responses 和 Anthropic 收到各自终态事件后立即收尾，不等待连接关闭。缺少合法终态或 Anthropic 可见/工具块未闭合时返回未完成错误。
 
 Anthropic 工具回合会在当前 run 的模型上下文中按原顺序回传思考块、签名及加密块，供工具结果继续使用；这些 Provider 专用块不进入持久会话。`thinking.display = "summarized"` 与“工具回合思考块必须携带非空签名”的严格校验由 `ProtocolCompat` 限定为官方 Anthropic 端点，第三方兼容端点在返回签名时原样回传，返回无签名思考块时亦保留文本回传。工具结果原生支持内联图片，若报错结果（`is_error=true`）附带图片则按协议约束将图片拆到同轮全部 `tool_result` 块之后，且缓存断点自动避开仅存活一轮的瞬态观察图片；DeepSeek Anthropic 兼容端点采用服务端自动前缀缓存，不发送 `cache_control` 断点，且 DeepSeek 与 Moonshot 的 Anthropic 端点使用 `thinking: { type: "enabled" }` 配合 `output_config.effort`（DeepSeek 默认按 64,000 输出上限封顶）。签名待回传时沿用上一轮的系统提示与工具目录并保持原始上下文，自动压缩延后到签名回合完成，强制压缩则明确报错；工具执行仍按实时权限校验。工具回合完成后的上下文压缩会清除旧签名。
 
@@ -355,23 +355,17 @@ App 按上次成功提交的内容比较会话变更，只更新变化的元数�
 
 ### 上下文摘要
 
-模型窗口只采用设置中保存的值。OpenAI 的三个初始预设将官方窗口写入配置，已有预设的空窗口在目录升级时补齐，已配置值保留；升级不新增已删除模型，也不在后续读取时恢复用户清空的窗口。Codex 同步时使用账号目录的窗口替换公共 API 的预填窗口，用户另行设置的窗口保留。从远端拉取模型时，若接口标注了窗口且该模型尚未填写，拉取会把标注值写入保存的窗口，用户可再修改；已填写的值不被覆盖，接口未标注则保持空。官方目录不参与运行窗口解析，运行时也不自动补齐缺失配置。未填写窗口时照常对话，只关闭基于 token 用量的自动压缩；独立的按请求次数压缩与手动压缩仍可用，服务商返回上下文溢出时按 `CONTEXT_OVERFLOW` 报告。记忆、世界书等按窗口比例分配的注入预算在窗口未知时以 128K 为基准。
+模型窗口只采用设置中保存的值。OpenAI 的三个初始预设将官方窗口写入配置，已有预设的空窗口在目录升级时补齐，已配置值保留；升级不新增已删除模型，也不在后续读取时恢复用户清空的窗口。Codex 同步时使用账号目录的窗口替换公共 API 的预填窗口，用户另行设置的窗口保留。从远端拉取模型时，若接口标注了窗口且该模型尚未填写，拉取会把标注值写入保存的窗口，用户可再修改；已填写的值不被覆盖，接口未标注则保持空。官方目录不参与运行窗口解析，运行时也不自动补齐缺失配置。未填写窗口时照常对话，只关闭自动压缩；手动压缩仍可用，服务商返回上下文溢出时按 `CONTEXT_OVERFLOW` 报告。记忆、世界书等按窗口比例分配的注入预算在窗口未知时以 128K 为基准。
 
-设置中的“上下文与扩展”提供“自动压缩上下文”开关，默认开启；配置保存在 App 本地，不依赖 Xposed，聊天与系统助手入口共用，从下一次运行生效。关闭后保留手动压缩及独立的按请求次数压缩。其下提供“按请求次数压缩上下文”独立开关，默认关闭，间隔默认 95 次，可配置为正整数；普通、角色与系统助手主会话共用本地设置，从下一次运行生效。启用时必须选定一个已启用的供应商配置及其模型；目标按供应商配置 ID 与 API 模型 ID 精确匹配，不按显示名称或模型家族匹配。仅最终运行模型匹配目标时才允许次数触发，token 与手动压缩不受目标限制。Runtime 会在最终模型解析后核对本地设置，入口请求不能重新开启已关闭的对应开关；缺失或损坏的目标均不触发。子智能体不启用次数压缩，其请求不计入父会话。
+设置中的“上下文与扩展”提供“自动压缩上下文”开关，默认开启；配置保存在 App 本地，不依赖 Xposed，聊天与系统助手入口共用，从下一次运行生效。关闭后保留手动压缩。Runtime 会核对本地设置，入口请求不能重新开启已关闭的自动压缩。
 
-次数仍按当前会话活跃上下文中最近一次压缩后的成功 CHAT 响应累计，不是按供应商/模型分别保存计数；切换到目标模型运行时，当前活跃历史中的其他模型响应也占用这份会话上下文并计入间隔。达到间隔而当前运行模型不是所选目标时不压缩；直到目标模型再次运行且会话累计达到阈值时才可触发。
+自动压缩只依据当前成功模型请求返回的实际输入 usage，达到用户填写窗口的 85% 时，在完整工具批次结束后的下一次请求前或任务完成后触发。首次请求前不估算文本、工具或图片的 token 数；缺少实际输入 usage 时不猜测容量，也不采用累计用量或输出用量代替输入。失败重试的 usage 不沿用；压缩成功后旧用量失效，等待下一次模型响应更新。
 
-基于 token 的自动压缩只依据当前成功模型请求返回的实际输入 usage，达到用户填写窗口的 85% 时，在完整工具批次结束后的下一次请求前或任务完成后触发。首次请求前不估算文本、工具或图片的 token 数；缺少实际输入 usage 时不猜测容量，也不采用累计用量或输出用量代替输入。失败重试的 usage 不沿用；压缩成功后旧用量失效，等待下一次模型响应更新。
+“压缩执行模型”决定由谁生成当前上下文摘要：未选择时跟随本次 run 的实际 config/provider（包括会话绑定、入口、子智能体或调度解析后的模型），不重新读取全局主模型；选择后由该模型为当前可安全压缩的完整历史生成摘要，不是只压缩该模型产生的历史。执行选择保存为新的 `context_compaction_execution_v1`，使用供应商配置 ID 与本地 `Model.id`。
 
-按请求次数压缩从活跃模型 `history` 最近一条上下文摘要之后的非摘要 assistant 消息恢复累计数，不读取永不裁剪的原始 `journal`，也不新增数据库计数列。一次成功接纳的 CHAT 模型响应计一次，包括请求工具的响应；一个响应内多个工具或多条工具结果不额外计数，用户消息与插话不计数，本地角色开场白（`greeting-` 消息标识）不计数，失败的网络重试不计数，摘要（含隔离退回）、标题、转录整理与回复改写请求不计数。达到配置间隔（`>= N`）后，在既有完整工具批次结束后的下一次请求前或任务完成后触发；签名工具链仍须先完成回传，不用强制压缩绕过。次数与 token 条件取 OR，各有独立开关；未知窗口或缺少 usage 不影响次数条件。同一成功压缩后的活跃上下文以新摘要为边界重新累计，摘要本身不计数；手动或 token 压缩也有同样效果。启用或调小间隔后按现存活跃历史判断，而非从设置切换瞬间清零。会话跨回合、重启、快照与 codec 往返均沿用该历史语义；旧版未带消息标识的 assistant 历史仍按响应累计，不要求 `assistant-` 前缀；极旧会话已缺失的中间请求不补造次数。
+`RuntimeConfigRepository.contextCompactionRuntimeConfig()` 只在真正需要摘要请求时解析；完全未选返回 `null`，不调用 `currentRuntimeConfig()`、`repairSelection()` 或会间接修复主选择的 `ensureBuiltInsMerged()`。已选的供应商和模型都必须仍存在且启用，并且属于同一个精确 pair；删除、停用或部分损坏引用均以不可重试的 `COMPACTION_MODEL_UNAVAILABLE` 明确失败，不静默回退，不修改主选择或摘要执行选择，不替换原上下文。执行配置沿用所选 provider 的协议、端点、认证、自定义头/正文和模型能力，沿用 `buildRuntimeConfig()` 既有 API 模型名 trim 合同，不做额外改名。摘要配置关闭工具、子智能体、托管搜索、搜索建议及 自动 递归压缩，保留模型默认思考能力，完整参数仍由执行侧复用 `config.validate()` 检查。token、手动和终态压缩各自的失败传播策略仍按前文执行，不因独立执行模型新增降级路径。
 
-仅次数条件触发的压缩为尽力而为：摘要无缩小、模型失败或候选快照检查点写入失败时，保留全部原消息与累计数，发布既有 failed 事件，并允许继续 CHAT。当前 run 内，同一累计数失败后不立即重复摘要，只有至少接纳一个新的成功 CHAT 响应后才允许再试；不会为避开失败清零累计数，新的 run 仍按其现存历史判断。摘要请求仍可能计费，此策略不是自动网络重试；间隔较小时，持续失败可能导致每个新成功响应后再尝试一次，建议保留默认间隔。若同时满足 token 条件，或用户强制手动压缩，则保持原有失败传播策略；取消始终传播。终态保留现有行为：压缩失败不否定已完成回答，并携带未经替换的完整上下文快照。任何候选快照提交失败都不能替换运行历史；独立的正常检查点/最终持久化失败仍按既有契约报告，不静默丢数据。
-
-“压缩执行模型”决定由谁生成当前上下文摘要，与上述“按请求次数压缩”的触发目标完全独立：未选择时跟随本次 run 的实际 config/provider（包括会话绑定、入口、子智能体或调度解析后的模型），不重新读取全局主模型；选择后由该模型为当前可安全压缩的完整历史生成摘要，不是只压缩该模型产生的历史。执行选择保存为新的 `context_compaction_execution_v1`，使用供应商配置 ID 与本地 `Model.id`；次数触发目标仍是 `config/Prefs.kt` 中 `RequestCompactionTarget` 所用的供应商配置 ID 与 API 模型 ID，原有次数、窗口、阈值、开关和匹配语义不变。
-
-`RuntimeConfigRepository.contextCompactionRuntimeConfig()` 只在真正需要摘要请求时解析；完全未选返回 `null`，不调用 `currentRuntimeConfig()`、`repairSelection()` 或会间接修复主选择的 `ensureBuiltInsMerged()`。已选的供应商和模型都必须仍存在且启用，并且属于同一个精确 pair；删除、停用或部分损坏引用均以不可重试的 `COMPACTION_MODEL_UNAVAILABLE` 明确失败，不静默回退，不修改主选择或摘要执行选择，不替换原上下文。执行配置沿用所选 provider 的协议、端点、认证、自定义头/正文和模型能力，沿用 `buildRuntimeConfig()` 既有 API 模型名 trim 合同，不做额外改名。摘要配置关闭工具、子智能体、托管搜索、搜索建议及 auto/request 递归压缩，保留模型默认思考能力，完整参数仍由执行侧复用 `config.validate()` 检查。仅次数触发、token、手动和终态压缩各自的失败传播策略仍按前文执行，不因独立执行模型新增降级路径。
-
-摘要额外请求会计费。未选择独立执行模型、沿用当前运行连接时，从主会话循环发起的摘要请求可沿用当前轮次的稳定系统约束、工具目录、会话标识与非受保护自定义请求配置，仅在已有历史后追加只读摘要指令，并排除屏幕上下文元数据与瞬时截图观察；Chat Completions、Responses 与 Gemini Interactions 通过 `tool_choice=none` 禁止工具调用，Anthropic 保持原 `tool_choice` 以免使 `messages` 缓存失效并靠指令与流式拦截禁止调用（若仍触发工具调用或 `tool_choice` 遭拒绝则退回一次无工具隔离摘要）。显式选择执行模型时使用该配置对应的独立连接与规范化的隔离摘要输入，不复用原 provider 的原生签名、opaque items 或缓存前缀；受保护的 `messages`/`input`/`tools`/`tool_choice`/`system` 字段不接受自定义正文覆盖。手动、token 与次数触发共用同一个执行选择；子智能体保持不启用次数触发，调度路径也不绕过既有触发策略。自动与手动压缩均覆盖可安全替换的已完成历史，保留当前用户指令与未消费图片。主会话切分只能发生在完整工具批次之间。解析、调用时机及验证边界见 [独立上下文压缩执行模型](context-compaction-model.md)。
+摘要额外请求会计费。未选择独立执行模型、沿用当前运行连接时，从主会话循环发起的摘要请求可沿用当前轮次的稳定系统约束、工具目录、会话标识与非受保护自定义请求配置，仅在已有历史后追加只读摘要指令，并排除屏幕上下文元数据与瞬时截图观察；Chat Completions、Responses 与 Gemini Interactions 通过 `tool_choice=none` 禁止工具调用，Anthropic 保持原 `tool_choice` 以免使 `messages` 缓存失效并靠指令与流式拦截禁止调用（若仍触发工具调用或 `tool_choice` 遭拒绝则退回一次无工具隔离摘要）。显式选择执行模型时使用该配置对应的独立连接与规范化的隔离摘要输入，不复用原 provider 的原生签名、opaque items 或缓存前缀；受保护的 `messages`/`input`/`tools`/`tool_choice`/`system` 字段不接受自定义正文覆盖。手动与 token 压缩共用同一个执行选择，调度路径沿用既有触发策略。自动与手动压缩均覆盖可安全替换的已完成历史，保留当前用户指令与未消费图片。主会话切分只能发生在完整工具批次之间。解析、调用时机及验证边界见 [独立上下文压缩执行模型](context-compaction-model.md)。
 
 摘要一次发送历史并生成带有归档标识（如 `fold-1`）、覆盖轮次范围、关键实体线索及检索提示的结构化摘要，不按估算大小分片或网络重试（上述单次隔离退回除外）。请求设置覆盖连接、服务端处理和流式读取的总超时，SSE 心跳不能无限延长等待。只有完整、有界且实际序列化文本缩小的摘要才提交；溢出、空摘要、截断、过滤、工具调用、超时或取消均保留原文，不提交半成品。
 

@@ -12,7 +12,6 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
-import io.github.mangi.eta.config.RequestCompactionTarget
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.ContextCompactionSettings
@@ -118,34 +117,6 @@ class AgentRuntimeCompactionExecutorTest {
     }
 
     @Test
-    fun selectingSummaryBDoesNotMakeTargetBEnableRequestCompactionForChatA() = withServer { baseUrl, bodies ->
-        val selected = selectSummaryProvider(baseUrl)
-        val requested = chatConfig(baseUrl).copy(requestCompactionEnabled = true, requestCompactionInterval = 2)
-        val permissions = AgentRuntimePolicy.Permissions(
-            terminalTools = false, browserTools = false, autoCompaction = false,
-            requestCompaction = true, requestCompactionInterval = 2,
-            requestCompactionTarget = RequestCompactionTarget(selected.id, selected.models.single().modelId),
-        )
-        val constrained = AgentRuntimePolicy.constrain(requested, permissions)
-        assertFalse(constrained.requestCompactionEnabled)
-        assertEquals(requested.providerId, constrained.providerId)
-        assertEquals(requested.model, constrained.model)
-        assertEquals(requested.knownContextWindow, constrained.knownContextWindow)
-        val result = execute(executor(permissions), "target-summary-only", constrained)
-        assertTrue(result.result.error.orEmpty(), result.result.ok)
-        assertEquals(listOf("main-chat-model"), bodies.map { it.getString("model") })
-        assertNull(result.result.contextSnapshot)
-
-        val matching = permissions.copy(requestCompactionTarget = RequestCompactionTarget(requested.providerId, requested.model))
-        val enabled = AgentRuntimePolicy.constrain(requested, matching)
-        assertTrue(enabled.requestCompactionEnabled)
-        val after = execute(executor(matching), "target-chat", enabled)
-        assertTrue(after.result.error.orEmpty(), after.result.ok)
-        assertEquals(listOf("main-chat-model", "summary-model", "main-chat-model"), bodies.map { it.getString("model") })
-        assertTrue(after.result.contextSnapshot!!.messages.any { it.contextSummary })
-    }
-
-    @Test
     fun productionSubagentResolverAlsoRoutesItsTokenTriggeredSummaryToB() =
         withServer(mainReply = "已完成的子任务真实事实。".repeat(600)) { baseUrl, bodies ->
             selectSummaryProvider(baseUrl)
@@ -219,7 +190,7 @@ class AgentRuntimeCompactionExecutorTest {
         model = "main-chat-model", modelDisplayName = "Main Model", systemPrompt = "PRIVATE_MAIN_PREFIX",
         terminalTools = false, browserTools = false, deviceDirectTools = false,
         deviceSensitiveReadTools = false, deviceSensitiveActionTools = false, subagentTools = false,
-        contextWindow = 128_000, autoCompactionEnabled = false, requestCompactionEnabled = false,
+        contextWindow = 128_000, autoCompactionEnabled = false,
     )
 
     private fun history() = (1..2).flatMap { turn -> listOf(
