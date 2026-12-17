@@ -375,6 +375,26 @@ class AgentCompactionExecutorTest {
     }
 
     @Test
+    fun isolatedSummaryKeepsRecentTurnLocalByDefault() {
+        val original = messages()
+        val recent = listOf(AgentMessage.userText("RECENT_QUESTION"), response("RECENT_REPLY").assistantMessage)
+        original.addAll(recent)
+        val selected = provider { request, _ ->
+            assertIsolated(request)
+            val text = request.messages.toString()
+            assertTrue(text.contains("此前任务"))
+            assertFalse(text.contains("RECENT_QUESTION"))
+            assertFalse(text.contains("RECENT_REPLY"))
+            response("已整理此前任务。")
+        }
+        val outcome = AgentContextCompactor(
+            chatConfig, provider { _, _ -> error("Must not use main provider") }, AgentRunController(),
+            compactionExecutor = { AgentCompactionExecutor(summaryConfig, selected) },
+        ).compactWithOutcome(original, 1)
+        assertEquals(recent, outcome.messages.takeLast(2))
+    }
+
+    @Test
     fun isolatedSummaryRedactsScreensSensitiveToolsAndAllProtocolOpaqueState() {
         val original = messages()
         original.add(AgentMessage.user("用户历史图片", listOf(
@@ -406,7 +426,8 @@ class AgentCompactionExecutorTest {
             mainTools = listOf(AgentToolDefinition("private-main-tool")), mainSessionId = "main-session",
             messageProjector = { error("An isolated executor must not project the main prefix") }, enableCacheReuse = true,
             compactionExecutor = { AgentCompactionExecutor(crossProtocolConfig, selected) },
-        ).compactWithOutcome(original, 1)
+        // Fold the sensitive tool exchange so the retained tail cannot bypass the redaction checks.
+        ).compactWithOutcome(original, 1, retainRecentTail = false)
 
         assertEquals(summaryConfig.providerId, outcome.providerId)
         assertEquals(summaryConfig.providerName, outcome.providerName)
