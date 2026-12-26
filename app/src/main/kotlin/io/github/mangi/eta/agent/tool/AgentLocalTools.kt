@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.tool
 import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.agent.appfunctions.AppFunctionsTool
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
@@ -11,8 +12,10 @@ import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootShellDeviceController
 import io.github.mangi.eta.agent.media.ModelImageBudget
+import io.github.mangi.eta.agent.mind.MindToolsExecutor
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentMindToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -121,6 +124,11 @@ internal class AgentLocalTools(
         supportsImageInput = supportsImageInput,
     )
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
+    private val appFunctionsTool = AppFunctionsTool(
+        context = context,
+        root = rootCommandExecutor,
+        rootAvailable = rootAvailable,
+    )
     private val structuredDeviceTools = AgentStructuredDeviceTools(
         context = context,
         logger = logger,
@@ -180,6 +188,11 @@ internal class AgentLocalTools(
         pendingSkillConflict = pendingSkillConflict,
         isClosed = closed::get,
     )
+    private val mindTools = MindToolsExecutor(
+        context = context,
+        memoryToolsEnabled = memoryToolsEnabled,
+        writable = memoryWritable,
+    )
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -188,6 +201,7 @@ internal class AgentLocalTools(
         webTools.close()
         terminalController.interruptAll()
         deviceController.close()
+        appFunctionsTool.close()
         rootCommandExecutor.close()
         skillTools.close()
         guiControl?.close()
@@ -278,6 +292,18 @@ internal class AgentLocalTools(
                     guiTools.clearObservation()
                     textResult(appLaunchTools.openUri(args))
                 }
+                AppFunctionsTool.TOOL_NAME -> {
+                    val action = args.optString("action").trim().lowercase(Locale.ROOT)
+                    when {
+                        action == "list" && !deviceDirectToolsEnabled() ->
+                            textResult(errorResult("DEVICE_DIRECT_TOOLS_DISABLED", "请先启用设备直达工具"))
+                        action == "execute" && !deviceSensitiveActionToolsEnabled() ->
+                            textResult(errorResult("DEVICE_SENSITIVE_ACTION_TOOLS_DISABLED", "请先允许敏感设备操作"))
+                        !deviceDirectToolsEnabled() && !deviceSensitiveActionToolsEnabled() ->
+                            textResult(errorResult("DEVICE_DIRECT_TOOLS_DISABLED", "请先启用设备工具权限"))
+                        else -> textResult(appFunctionsTool.executeTool(args))
+                    }
+                }
                 "browser_use" -> browserUse(args, toolCall.id)
                 "web_search", "fetch_url" -> {
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
@@ -326,6 +352,7 @@ internal class AgentLocalTools(
                 in AgentFileToolCatalog.names -> terminalToolResult { terminalController.fileToolResult(effectiveName, args) }
                 "memory_get" -> textResult(memoryGet(args))
                 "memory_write" -> textResult(memoryWrite(args))
+                in AgentMindToolCatalog.names -> textResult(mindTools.execute(effectiveName, args))
                 "skills_list" -> textResult(skillTools.list(args))
                 "skills_read" -> textResult(skillTools.read(args))
                 "skills_read_resource" -> textResult(skillTools.readResource(args))
@@ -411,7 +438,7 @@ internal class AgentLocalTools(
     }
 
     private fun memoryToolPermissionError(toolName: String): AgentModelClient.ToolResult? {
-        if (toolName == "memory_write" && !memoryWritable) {
+        if ((toolName == "memory_write" || toolName in AgentMindToolCatalog.writeNames) && !memoryWritable) {
             return AgentModelClient.ToolResult(
                 content = errorResult("REAL_MEMORY_READ_ONLY", "角色会话的现实记忆只读；剧情请使用角色记忆工具"),
             )
@@ -600,6 +627,6 @@ internal class AgentLocalTools(
         val DEVICE_TOOL_NAMES =
             DEVICE_DIRECT_TOOL_NAMES + DEVICE_SENSITIVE_READ_TOOL_NAMES +
                 DEVICE_SENSITIVE_ACTION_TOOL_NAMES
-        val MEMORY_TOOL_NAMES = setOf("memory_get", "memory_write")
+        val MEMORY_TOOL_NAMES = setOf("memory_get", "memory_write") + AgentMindToolCatalog.names
     }
 }

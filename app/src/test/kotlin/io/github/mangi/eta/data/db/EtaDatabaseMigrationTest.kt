@@ -22,13 +22,47 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class EtaDatabaseMigrationTest {
     @Test
-    fun migration6To38PreservesDataAndMovesCompleteConversationContext() {
+    fun migration6To39PreservesDataAndMovesCompleteConversationContext() {
         val context = RuntimeEnvironment.getApplication() as Context
         val databaseName = "migration-${UUID.randomUUID()}.db"
         createFixture(context, databaseName)
 
         val database = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
-            .addMigrations(*migrations())
+            .addMigrations(
+                EtaDatabase.MIGRATION_6_7,
+                EtaDatabase.MIGRATION_7_8,
+                EtaDatabase.MIGRATION_8_9,
+                EtaDatabase.MIGRATION_9_10,
+                EtaDatabase.MIGRATION_10_11,
+                EtaDatabase.MIGRATION_11_12,
+                EtaDatabase.MIGRATION_12_13,
+                EtaDatabase.MIGRATION_13_14,
+                EtaDatabase.MIGRATION_14_15,
+                EtaDatabase.MIGRATION_15_16,
+                migration16To17WithMcpData,
+                EtaDatabase.MIGRATION_17_18,
+                EtaDatabase.MIGRATION_18_19,
+                EtaDatabase.MIGRATION_19_20,
+                EtaDatabase.MIGRATION_20_21,
+                EtaDatabase.MIGRATION_21_22,
+                EtaDatabase.MIGRATION_22_23,
+                EtaDatabase.MIGRATION_23_24,
+                EtaDatabase.MIGRATION_24_25,
+                EtaDatabase.MIGRATION_25_26,
+                EtaDatabase.MIGRATION_26_27,
+                EtaDatabase.MIGRATION_27_28,
+                EtaDatabase.MIGRATION_28_29,
+                EtaDatabase.MIGRATION_29_30,
+                EtaDatabase.MIGRATION_30_31,
+                EtaDatabase.MIGRATION_31_32,
+                EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
+                EtaDatabase.MIGRATION_35_36,
+                EtaDatabase.MIGRATION_36_37,
+                EtaDatabase.MIGRATION_37_38,
+                EtaDatabase.MIGRATION_38_39,
+            )
             .build()
         try {
             val result = runBlocking(Dispatchers.IO) {
@@ -217,6 +251,117 @@ class EtaDatabaseMigrationTest {
                         .size,
                 )
             }
+
+            // 验证 v38 三张心智表读写、备份恢复会话水位线快进，以及删除会话时水位线清理触发器。
+            runBlocking(Dispatchers.IO) {
+                val mindDao = database.mindDao()
+                mindDao.upsertDispatch(
+                    MindProactiveDispatchEntity(
+                        id = "dispatch-1",
+                        topicKey = "trip-plan",
+                        title = "行程时间重叠提醒",
+                        preview = "明早出发时间与现有评审安排存在重叠",
+                        originSummary = "日历与近期对话交叉核对",
+                        deliveryTier = "quiet_desk",
+                        status = "unread",
+                        archiveConversationKey = "mind:dispatch-1",
+                        conversationId = null,
+                        briefSlug = "trip-plan",
+                        pendingActionJson = null,
+                        notified = false,
+                        createdAt = 500L,
+                        updatedAt = 500L,
+                        resolvedAt = null,
+                    ),
+                )
+                assertEquals(listOf("dispatch-1"), mindDao.listUnreadDispatches().map { it.id })
+                assertEquals(
+                    "dispatch-1",
+                    mindDao.findByArchiveConversationKey("mind:dispatch-1")?.id,
+                )
+                mindDao.markDispatchOpened(
+                    id = "dispatch-1",
+                    conversationId = "conv-1",
+                    updatedAt = 510L,
+                )
+                assertEquals("opened", mindDao.getDispatch("dispatch-1")?.status)
+                assertEquals("conv-1", mindDao.findByConversationId("conv-1")?.conversationId)
+                assertEquals(1, mindDao.topicFeedbackForKey("trip-plan")?.openedCount)
+
+                mindDao.upsertTombstones(
+                    listOf(
+                        MindSuppressionTombstoneEntity(
+                            fingerprintSha256 = "hash-active",
+                            scope = MindSuppressionTombstoneEntity.SCOPE_TOPIC,
+                            createdAt = 500L,
+                            expiresAt = 1_000L,
+                        ),
+                        MindSuppressionTombstoneEntity(
+                            fingerprintSha256 = "hash-expired",
+                            scope = MindSuppressionTombstoneEntity.SCOPE_ITEM_TEXT,
+                            createdAt = 100L,
+                            expiresAt = 400L,
+                        ),
+                    ),
+                )
+                assertEquals(true, mindDao.isSuppressed("hash-active", nowMs = 500L))
+                assertEquals(false, mindDao.isSuppressed("hash-expired", nowMs = 500L))
+                assertEquals(1, mindDao.pruneExpiredTombstones(nowMs = 500L))
+                assertEquals(listOf("hash-active"), mindDao.activeTombstoneHashes(nowMs = 500L))
+
+                mindDao.upsertWatermark(
+                    MindIngestWatermarkEntity(
+                        sourceKey = "notif:global",
+                        sourceKind = MindIngestWatermarkEntity.KIND_NOTIFICATION_HISTORY,
+                        lastTimestampMs = 600L,
+                        updatedAt = 600L,
+                    ),
+                )
+                mindDao.fastForwardRestoredConversations(nowMs = 700L)
+                assertEquals(600L, mindDao.getWatermark("notif:global")?.lastTimestampMs)
+                val conv1Watermark = mindDao.getWatermark(MindIngestWatermarkEntity.conversationKey("conv-1"))!!
+                assertEquals("conv-1", conv1Watermark.conversationId)
+                assertEquals(0, conv1Watermark.lastSortIndex)
+                assertEquals("message-1", conv1Watermark.lastRecordId)
+                assertEquals(MindIngestWatermarkEntity.FAST_FORWARD_DIGEST, conv1Watermark.digestSha256)
+                assertEquals(700L, conv1Watermark.updatedAt)
+
+                val emptyConvWatermark = mindDao.getWatermark(
+                    MindIngestWatermarkEntity.conversationKey("conv-enabled"),
+                )!!
+                assertEquals(-1, emptyConvWatermark.lastSortIndex)
+                assertEquals("", emptyConvWatermark.lastRecordId)
+
+                database.conversationDao().insertConversationRow(
+                    ConversationEntity(
+                        id = "conv-mind-trigger",
+                        title = "心智水位线触发器测试",
+                        thinkingEnabled = false,
+                        createdAt = 800L,
+                        updatedAt = 800L,
+                    ),
+                )
+                mindDao.upsertWatermark(
+                    MindIngestWatermarkEntity(
+                        sourceKey = MindIngestWatermarkEntity.conversationKey("conv-mind-trigger"),
+                        sourceKind = MindIngestWatermarkEntity.KIND_CONVERSATION,
+                        conversationId = "conv-mind-trigger",
+                        lastTimestampMs = 800L,
+                        lastSortIndex = 2,
+                        lastRecordId = "msg-2",
+                        digestSha256 = "digest-trigger",
+                        updatedAt = 800L,
+                    ),
+                )
+                assertEquals(
+                    "msg-2",
+                    mindDao.getWatermark("conv:conv-mind-trigger")?.lastRecordId,
+                )
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM conversations WHERE id = 'conv-mind-trigger'",
+                )
+                assertEquals(null, mindDao.getWatermark("conv:conv-mind-trigger"))
+            }
             assertEquals(null, provider.models.first().contextWindowOverride)
             assertEquals(null, provider.models.first().reasoningOverride)
             assertEquals(null, provider.models.first().reasoningCapabilitiesOverride)
@@ -232,12 +377,12 @@ class EtaDatabaseMigrationTest {
 
     @Test
     fun local31And32And37KeepCompactionIdentity() {
-        for (version in listOf(31, 32, 37)) verifyBranchUpgrade(version, local = true)
+        for (version in listOf(31, 32, 37, 38)) verifyBranchUpgrade(version, local = true)
     }
 
     @Test
-    fun upstream31Through37KeepSourcesAndProjectLinks() {
-        for (version in 31..37) verifyBranchUpgrade(version, local = false)
+    fun upstream31Through38KeepSourcesAndProjectLinks() {
+        for (version in 31..38) verifyBranchUpgrade(version, local = false)
     }
 
     private fun verifyBranchUpgrade(version: Int, local: Boolean) {
@@ -250,22 +395,22 @@ class EtaDatabaseMigrationTest {
             .build()
         try {
             createFixture(context, name, version) { db ->
-                val through = if (!local) version else if (version == 37) 36 else 30
+                val through = if (!local) version else if (version == 38) 37 else if (version == 37) 36 else 30
                 migrations().filter { it.endVersion <= through }.forEach { it.migrate(db) }
                 if (local) {
                     db.execSQL("ALTER TABLE conversation_messages ADD COLUMN compaction_model_json TEXT")
                     db.execSQL("UPDATE conversation_messages SET compaction_model_json = ?", arrayOf(identity))
-                    if (version >= 32) {
+                    if (version in 32..37) {
                         db.execSQL(
                             "ALTER TABLE provider_models ADD COLUMN responses_turn_limit_enabled INTEGER NOT NULL DEFAULT 0"
                         )
                         db.execSQL("UPDATE provider_models SET responses_turn_limit_enabled = 1 WHERE id = 'manual-id'")
                     }
                 }
-                if (!local && version == 37) {
+                if (!local && version >= 37) {
                     db.execSQL("UPDATE provider_models SET max_output_tokens_override = 4096 WHERE id = 'manual-id'")
                 }
-                if (!local || version == 37) {
+                if (!local || version >= 37) {
                     db.execSQL("UPDATE conversation_messages SET sources_json = ?", arrayOf(sources))
                     if (version >= 32) {
                         db.execSQL("INSERT INTO projects (id, name, instructions, created_at, updated_at) VALUES ('p', 'P', '', 1, 1)")
@@ -279,12 +424,12 @@ class EtaDatabaseMigrationTest {
                 assertEquals("旧消息", message.content)
                 assertEquals(if (local) identity else null, message.compactionModelJson)
                 assertEquals(if (local && version < 37) "[]" else sources, message.sourcesJson)
-                val projectId = if ((!local || version == 37) && version >= 32) "p" else null
+                val projectId = if ((!local || version >= 37) && version >= 32) "p" else null
                 assertEquals(projectId, dao.conversationProjectId("conv-1"))
                 assertEquals(projectId, database.projectDao().projectById("p")?.id)
                 val models = database.providerDao().providerById("provider-1")!!.toDomain().models
                 assertEquals(listOf("built-in", "manual"), models.map { it.modelId })
-                val outputOverride = if (!local && version == 37) 4096 else null
+                val outputOverride = if (!local && version >= 37) 4096 else null
                 assertEquals(listOf(null, outputOverride), models.map { it.maxOutputTokensOverride })
             }
         } finally {
@@ -338,6 +483,7 @@ class EtaDatabaseMigrationTest {
             EtaDatabase.MIGRATION_35_36,
             EtaDatabase.MIGRATION_36_37,
             EtaDatabase.MIGRATION_37_38,
+            EtaDatabase.MIGRATION_38_39,
         )
     }
 

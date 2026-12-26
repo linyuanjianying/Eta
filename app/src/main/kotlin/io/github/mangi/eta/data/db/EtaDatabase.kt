@@ -29,8 +29,11 @@ import androidx.room.migration.Migration
         ScheduledTaskRunEntity::class,
         ProjectEntity::class,
         SubagentSessionEntity::class,
+        MindIngestWatermarkEntity::class,
+        MindSuppressionTombstoneEntity::class,
+        MindProactiveDispatchEntity::class,
     ],
-    version = 38,
+    version = 39,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -43,6 +46,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
     abstract fun scheduledTaskDao(): ScheduledTaskDao
     abstract fun projectDao(): ProjectDao
     abstract fun subagentSessionDao(): SubagentSessionDao
+    abstract fun mindDao(): MindDao
 
     companion object {
         @Volatile
@@ -88,15 +92,18 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_35_36,
                         MIGRATION_36_37,
                         MIGRATION_37_38,
+                        MIGRATION_38_39,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                             createTextChunkCleanup(db)
                             createSubagentCleanup(db)
+                            createMindCleanup(db)
                         }
                         override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                             createTextChunkCleanup(db)
                             createSubagentCleanup(db)
+                            createMindCleanup(db)
                         }
                     })
                     .build()
@@ -321,8 +328,85 @@ internal abstract class EtaDatabase : RoomDatabase() {
             database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
         }
 
-        // 本地与上游的 v31、v32、v37 结构不同，按实际列补齐，保留已有设置与历史。
         internal val MIGRATION_37_38 = Migration(37, 38) { database ->
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS mind_ingest_watermarks (" +
+                    "source_key TEXT NOT NULL, " +
+                    "source_kind TEXT NOT NULL, " +
+                    "conversation_id TEXT, " +
+                    "last_timestamp_ms INTEGER NOT NULL, " +
+                    "last_sort_index INTEGER NOT NULL, " +
+                    "last_record_id TEXT NOT NULL, " +
+                    "digest_sha256 TEXT NOT NULL, " +
+                    "updated_at INTEGER NOT NULL, " +
+                    "PRIMARY KEY(source_key))"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_ingest_watermarks_conversation_id " +
+                    "ON mind_ingest_watermarks(conversation_id)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_ingest_watermarks_source_kind_updated_at " +
+                    "ON mind_ingest_watermarks(source_kind, updated_at)"
+            )
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS mind_suppression_tombstones (" +
+                    "fingerprint_sha256 TEXT NOT NULL, " +
+                    "scope TEXT NOT NULL, " +
+                    "created_at INTEGER NOT NULL, " +
+                    "expires_at INTEGER NOT NULL, " +
+                    "PRIMARY KEY(fingerprint_sha256))"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_suppression_tombstones_expires_at " +
+                    "ON mind_suppression_tombstones(expires_at)"
+            )
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS mind_proactive_dispatches (" +
+                    "id TEXT NOT NULL, " +
+                    "topic_key TEXT NOT NULL, " +
+                    "title TEXT NOT NULL, " +
+                    "preview TEXT NOT NULL, " +
+                    "origin_summary TEXT NOT NULL, " +
+                    "delivery_tier TEXT NOT NULL, " +
+                    "status TEXT NOT NULL, " +
+                    "archive_conversation_key TEXT, " +
+                    "conversation_id TEXT, " +
+                    "brief_slug TEXT, " +
+                    "pending_action_json TEXT, " +
+                    "notified INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL, " +
+                    "resolved_at INTEGER, " +
+                    "PRIMARY KEY(id))"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_proactive_dispatches_status_created_at " +
+                    "ON mind_proactive_dispatches(status, created_at)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_proactive_dispatches_topic_key_created_at " +
+                    "ON mind_proactive_dispatches(topic_key, created_at)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_proactive_dispatches_archive_conversation_key " +
+                    "ON mind_proactive_dispatches(archive_conversation_key)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_proactive_dispatches_conversation_id " +
+                    "ON mind_proactive_dispatches(conversation_id)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_mind_proactive_dispatches_brief_slug " +
+                    "ON mind_proactive_dispatches(brief_slug)"
+            )
+            createMindCleanup(database)
+        }
+
+        // 本地与上游的 v31、v32、v37 结构不同，按实际列补齐，保留已有设置与历史。
+        internal val MIGRATION_38_39 = Migration(38, 39) { database ->
+            // Older fork builds already used 38 without Mind. Upstream DDL is idempotent.
+            MIGRATION_37_38.migrate(database)
             if (!hasColumn(database, "provider_models", "max_output_tokens_override")) {
                 MIGRATION_36_37.migrate(database)
             }
@@ -350,6 +434,15 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 if (cursor.getString(name) == column) return@use true
             }
             false
+        }
+
+        private fun createMindCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            if (!hasTable(database, "mind_ingest_watermarks")) return
+            database.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS conversations_mind_watermark_cleanup AFTER DELETE ON conversations " +
+                    "BEGIN DELETE FROM mind_ingest_watermarks " +
+                    "WHERE conversation_id = OLD.id OR source_key = ('conv:' || OLD.id); END"
+            )
         }
 
         private fun createSubagentCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

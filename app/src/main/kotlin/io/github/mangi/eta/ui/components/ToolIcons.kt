@@ -68,6 +68,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "get_current_context" -> MiuixIcons.Symbol.MyDevice
     "open_app", "launch_app" -> MiuixIcons.Symbol.GridView
     "open_uri" -> MiuixIcons.Symbol.Forward
+    "app_functions" -> MiuixIcons.Symbol.Widget
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> MiuixIcons.Symbol.GlobalVpn
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> MiuixIcons.Symbol.Search
     "browser_read" -> MiuixIcons.Symbol.BookCourseSchedule
@@ -81,8 +82,11 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "image_generation", "image_generation_call", "generate_image", "图像生成", "影像生成", "圖片生成", "Image generation" ->
         MiuixIcons.Symbol.Image
     "mcp_call", "MCP 工具", "MCP tool" -> MiuixIcons.Symbol.MoreConnections
-    "memory_get", "memory_write", "character_memory_get", "character_memory_write" ->
-        MiuixIcons.Symbol.MemoryFunction
+    "memory_get", "memory_write", "character_memory_get", "character_memory_write",
+    "mind_read", "mind_update",
+        -> MiuixIcons.Symbol.MemoryFunction
+    "mind_write_brief" -> MiuixIcons.Symbol.Document
+    "mind_forget" -> MiuixIcons.Symbol.Clear
     "release_gui" -> MiuixIcons.Symbol.MyDevice
     "present_to_user" -> MiuixIcons.Symbol.Forward
     "press_key" -> MiuixIcons.Symbol.Keyboard
